@@ -1,0 +1,1020 @@
+# Revisión técnica — CRM Freelancer
+
+> **Fecha:** 11 de diciembre de 2026  
+> **Rama revisada:** `feature/email-send`  
+> **Último commit:** `43db29f send email`  
+> **Alcance:** revisión estática del código, configuración, esquema Prisma, API routes, UI, CI y documentación.  
+> **Estado del árbol al iniciar:** limpio (`git status` sin cambios).  
+> **Cambios realizados durante la revisión:** ninguno sobre el código. Solo se arrancó `next dev` para verificar CSP/nonce y se eliminó el `AGENTS.md` autogenerado por Next.
+
+---
+
+## 1. Resumen ejecutivo
+
+El proyecto tiene una base sólida: Next.js 16.4.6, React 19, TypeScript estricto, Zod, Prisma con PostgreSQL, aislamiento por `userId`, protección CSRF por origen, CSP con nonce, cabeceras de seguridad, `Cache-Control: no-store` y CI con auditoría de dependencias.
+
+Sin embargo, hay **tres bugs funcionales graves** que afectan el uso real:
+
+1. La numeración de cotizaciones y facturas se rompe cuando existe más de un usuario.
+2. Al facturar desde una cotización se aplica el impuesto dos veces.
+3. La etapa `NEGOCIACION` no existe en el Kanban, por lo que esos deals desaparecen de la vista.
+
+Además, faltan **migraciones de Prisma**, **índices de base de datos**, **pruebas automatizadas** y la UI de **interacciones/recordatorios** está implementada pero desconectada. El hardening de API no es uniforme: varias rutas siguen sin límite de payload ni rate limiting, aunque `AUDITORIA.md` los marca como completados.
+
+La recomendación es resolver primero los bloqueantes, luego la capa de datos/arquitectura y después las mejoras de producto y seguridad de cuentas.
+
+---
+
+## 2. Verificaciones realizadas
+
+- Lectura completa de `package.json`, `prisma/schema.prisma`, `prisma/seed.ts`, `next.config.js`, `src/proxy.ts`, `src/lib/*`, todas las API routes, páginas y componentes principales.
+- Revisión de `.github/workflows/ci.yml`, `.github/dependabot.yml`, `pnpm-workspace.yaml`, `.env.example`, `.gitignore`, `README.md`, `PRD.md`, `AUDITORIA.md` y `SEND_EMAIL.md`.
+- Arranque de `next dev` en el puerto 3101 y petición a `/login`:
+  - HTTP 200.
+  - El nonce de la CSP coincide con el nonce aplicado a los `<script>` en la misma petición.
+  - Se confirmó que el mecanismo de nonce funciona en desarrollo.
+- Comprobación de que no existe `prisma/migrations/`.
+- Comprobación de que `tsconfig.tsbuildinfo` está trackeado en git.
+- Comprobación de dependencias y componentes sin uso.
+- No se ejecutó un build de producción completo durante esta revisión; la última verificación registrada del proyecto indicaba `lint`, `tsc` y `build` correctos.
+
+---
+
+## 3. Lo que ya está bien
+
+- **Stack actualizado:** Next.js 16.4.6, React 19.3.1, next-auth 5.0.0-beta.32, Prisma 6.19.3, TypeScript 5.9.3.
+- **Validación:** Zod en formularios y API routes, con `safeParse` y límites de tamaño en varias entidades.
+- **Autorización:** las consultas filtran por `session.user.id`; las relaciones (`clientId`, `dealId`, `quoteId`) se verifican antes de persistir.
+- **CSRF:** `isSameOrigin` valida `Origin` y `Sec-Fetch-Site` en mutaciones.
+- **Cabeceras:** `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, COOP, CORP, HSTS y CSP con nonce.
+- **Sesión:** cookies `HttpOnly`, `SameSite=Lax`, `Secure` y prefijo `__Host-` en producción; `maxAge` de 8 horas.
+- **Datos:** `Cache-Control: no-store` y `Vary: Cookie` en respuestas autenticadas.
+- **Contraseñas:** bcrypt con coste 12, mínimo de 12 caracteres y bloqueo progresivo.
+- **Seed:** bloqueado en producción y con contraseña obligatoria de 16 caracteres.
+- **CI:** `tsc`, `lint`, `pnpm audit --prod` y verificación de cabeceras.
+- **UI:** componentes Shadcn/Radix consistentes y una interfaz funcional.
+
+---
+
+## 4. Hallazgos
+
+### 4.1 Bloqueantes funcionales
+
+#### R-01 — La numeración de cotizaciones y facturas falla con más de un usuario
+
+**Severidad:** crítica  
+**Ubicación:** `src/app/api/cotizaciones/route.ts:39-69`, `src/app/api/facturas/route.ts:38-67`, `prisma/schema.prisma` (`Quote.quoteNumber`, `Invoice.invoiceNumber`).
+
+**Problema:** `quoteNumber` e `invoiceNumber` son `@unique` globales, pero el generador busca el último número **solo del usuario actual**:
+
+```ts
+const lastQuote = await tx.quote.findFirst({
+    where: {
+        deal: { userId },
+        quoteNumber: { startsWith: prefix },
+    },
+    orderBy: { quoteNumber: "desc" },
+})
+```
+
+Si el usuario A crea `COT-2026-001`, el usuario B (sin cotizaciones) calcula también `001`, comprueba que existe, repite el mismo candidato 10 veces y termina lanzando error. El `POST` devuelve 500.
+
+**Impacto:** el segundo usuario no puede crear cotizaciones ni facturas durante ese año. Es un fallo multi-tenant bloqueante.
+
+**Problema adicional:** el orden por string se rompe al pasar de `999` a `1000` (`"COT-2026-999"` ordena antes que `"COT-2026-1000"`).
+
+**Recomendación:**
+
+- Añadir `userId` a `Quote` e `Invoice`.
+- Usar `@@unique([userId, quoteNumber])` y `@@unique([userId, invoiceNumber])`.
+- Generar números con una tabla de secuencias por usuario/año/tipo, actualizada de forma atómica en una transacción.
+- Alternativa mínima: calcular el máximo global sin filtrar por usuario y mantener el `@unique` global.
+- Añadir un test con dos usuarios creando documentos en el mismo año.
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-02 — Factura desde cotización aplica el impuesto dos veces
+
+**Severidad:** crítica  
+**Ubicación:** `src/components/facturas/invoice-form.tsx:140-151`, `src/app/api/facturas/route.ts:137-143`.
+
+**Problema:** al seleccionar una cotización se reemplazan los ítems por una línea con `unitPrice = Number(selectedQuote.total)`. Ese total ya incluye impuesto, pero `taxRate` sigue en 16 y el servidor vuelve a calcular:
+
+```ts
+const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
+const tax = subtotal * ((taxRate ?? 16) / 100)
+const total = subtotal + tax
+```
+
+**Impacto:** una cotización de 116 termina facturada por 134.56.
+
+**Recomendación:**
+
+- Copiar ítems, subtotal y tax de la cotización, sin recalcular.
+- O crear un endpoint `POST /api/facturas/desde-cotizacion/[id]` que haga la conversión en servidor.
+- Guardar `taxRate` en `Quote`/`Invoice` para no derivarlo de `tax/subtotal`.
+
+**Esfuerzo:** bajo-medio.
+
+---
+
+#### R-03 — La etapa `NEGOCIACION` desaparece del Kanban
+
+**Severidad:** alta  
+**Ubicación:** `src/app/(dashboard)/pipeline/page.tsx:49-55`.
+
+**Problema:** `DealStage` en Prisma incluye `NEGOCIACION`, pero `STAGES` define solo:
+
+```ts
+PROSPECTO
+CONTACTADO
+PROPUESTA_ENVIADA
+CERRADO_GANADO
+CERRADO_PERDIDO
+```
+
+Un deal en `NEGOCIACION` no pertenece a ninguna columna: no se muestra, no se puede arrastrar y no se puede editar desde el tablero.
+
+**Recomendación:**
+
+- Agregar la columna `NEGOCIACION`.
+- Tipar `STAGES` con `DealStage` para que TypeScript detecte futuras omisiones.
+- Revisar el ancho mínimo del tablero (`min-w-[1080px]`) al pasar de 5 a 6 columnas.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-04 — No existen migraciones de Prisma
+
+**Severidad:** alta  
+**Ubicación:** `prisma/` (solo `schema.prisma` y `seed.ts`), `README.md` (menciona `prisma migrate deploy`).
+
+**Problema:** no hay carpeta `prisma/migrations`. En un entorno limpio, `prisma migrate deploy` no crea el esquema.
+
+**Recomendación:**
+
+- Generar una migración inicial (`prisma migrate dev --name init`) y commitearla.
+- Añadir a CI una comprobación de drift (`prisma migrate diff`).
+- Documentar el flujo de migraciones en el README.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-05 — Las transiciones de cotización pisan la etapa del deal
+
+**Severidad:** alta  
+**Ubicación:** `src/app/api/cotizaciones/[id]/route.ts:220-247`.
+
+**Problema:**
+
+- `ENVIADA` siempre fuerza `PROPUESTA_ENVIADA`, incluso si el deal ya estaba en `NEGOCIACION` o cerrado.
+- `ACEPTADA` siempre fuerza `CERRADO_GANADO`, incluso si estaba `CERRADO_PERDIDO`.
+- `RECHAZADA` no mueve el deal a `CERRADO_PERDIDO`.
+- No se limpia `closedAt` si el deal se reabre por una transición.
+
+**Recomendación:**
+
+- Avanzar a `PROPUESTA_ENVIADA` solo desde `PROSPECTO` o `CONTACTADO`.
+- No retroceder etapas ya avanzadas.
+- Definir la transición de `RECHAZADA` y la limpieza de `closedAt`.
+- Centralizar la máquina de estados en un módulo testeable.
+
+**Esfuerzo:** bajo-medio.
+
+---
+
+#### R-06 — Borrado en cascada de documentos contables sin advertencia
+
+**Severidad:** alta  
+**Ubicación:** `src/app/(dashboard)/pipeline/page.tsx:191-195`, `prisma/schema.prisma` (`Deal` → `Quote`/`Invoice` con `onDelete: Cascade`).
+
+**Problema:** el diálogo solo pregunta “¿Eliminar esta oportunidad?”. Al borrar un deal se eliminan también sus cotizaciones y facturas. Las facturas son documentos contables y no deberían desaparecer por un clic.
+
+**Recomendación:**
+
+- Mostrar cuántas cotizaciones/facturas se eliminarán.
+- Implementar borrado lógico (`archivedAt`) o bloquear el borrado si hay facturas.
+- Si se mantiene el cascada, exigir confirmación escribiendo el nombre del deal.
+
+**Esfuerzo:** medio.
+
+---
+
+### 4.2 Base de datos y rendimiento
+
+#### R-07 — Faltan índices en el esquema
+
+**Severidad:** alta (a medida que crecen los datos)  
+**Ubicación:** `prisma/schema.prisma`.
+
+**Problema:** no hay ningún `@@index`. Las consultas más frecuentes filtran por `userId`, `dealId`, `clientId`, `stage`, `status`, `dueDate` y `completed`.
+
+**Recomendación:** añadir, como mínimo:
+
+```prisma
+// Client
+@@index([userId, createdAt])
+
+// Deal
+@@index([userId, stage])
+@@index([userId, createdAt])
+@@index([clientId])
+
+// Quote
+@@index([dealId])
+@@index([status])
+
+// Invoice
+@@index([dealId])
+@@index([status, dueDate])
+
+// Interaction
+@@index([userId, interactionDate])
+@@index([dealId])
+@@index([clientId])
+
+// Reminder
+@@index([userId, completed, dueDate])
+@@index([dealId])
+```
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-08 — Cálculo de dinero con números flotantes
+
+**Severidad:** media  
+**Ubicación:** `src/app/api/cotizaciones/route.ts:74-82`, `src/app/api/facturas/route.ts:137-143`, `src/components/cotizaciones/quote-form.tsx`, `src/components/facturas/invoice-form.tsx`.
+
+**Problema:** los totales se calculan con `number` de JavaScript y luego se guardan en `Decimal`. Para montos simples funciona, pero puede producir diferencias de centavos.
+
+**Recomendación:**
+
+- Calcular en centavos enteros o con `decimal.js`.
+- Redondear a 2 decimales en servidor (half-up).
+- Guardar `taxRate` y `currency` en `Quote`/`Invoice`.
+- Unificar el tipo de los importes en los DTOs (`number` o `string`, pero siempre el mismo).
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-09 — Listas sin paginación y respuestas demasiado grandes
+
+**Severidad:** media-alta  
+**Ubicación:** `src/app/api/deals/route.ts:19-51`, `src/app/api/clientes/route.ts:43-50`, `src/app/api/facturas/route.ts:76-80`, `src/app/api/interacciones/route.ts:33-37`, `src/app/api/recordatorios/route.ts:32-36`.
+
+**Problema:** todos los `GET` devuelven la colección completa. `/api/deals` además incluye **todas** las cotizaciones con sus ítems JSON para cada deal.
+
+**Impacto:** payload creciente, tiempos de respuesta altos y consumo de memoria en el navegador.
+
+**Recomendación:**
+
+- Paginación por cursor (`take`, `cursor`) con parámetros `limit`/`cursor`.
+- Búsqueda y filtros en servidor.
+- Para el pipeline, devolver solo la última cotización resumida (`take: 1`, sin `items`).
+- Añadir índices (R-07).
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-10 — El estado `VENCIDA` no se actualiza automáticamente
+
+**Severidad:** media  
+**Ubicación:** `src/app/api/facturas/[id]/route.ts:11-16`, `src/app/api/facturas/route.ts:156`.
+
+**Problema:** una factura `PENDIENTE` con `dueDate` pasada sigue apareciendo como pendiente hasta que alguien la cambia manualmente a `VENCIDA`.
+
+**Recomendación:**
+
+- Calcular el estado derivado en lectura (`dueDate < now && status === PENDIENTE`).
+- O ejecutar un job programado que marque vencidas.
+- Restringir la creación a `PENDIENTE`; hoy el cliente puede crear directamente `PAGADA`, `VENCIDA` o `CANCELADA`.
+
+**Esfuerzo:** bajo-medio.
+
+---
+
+#### R-11 — `items` como JSON limita reportes y validaciones
+
+**Severidad:** baja-media  
+**Ubicación:** `prisma/schema.prisma` (`Quote.items`, `Invoice.items`).
+
+**Problema:** las líneas de cotización/factura se guardan como JSON. Es simple, pero impide consultas agregadas por producto/servicio y no tiene integridad referencial.
+
+**Recomendación:** para el alcance actual puede mantenerse, pero si se planean reportes por ítem, migrar a un modelo `DocumentItem` con `documentType`, `documentId`, `description`, `quantity`, `unitPrice`, `total`.
+
+**Esfuerzo:** alto.
+
+---
+
+#### R-12 — El seed no es idempotente y borra datos de otros usuarios
+
+**Severidad:** alta en desarrollo/staging  
+**Ubicación:** `prisma/seed.ts`.
+
+**Problema:**
+
+```ts
+await prisma.deal.deleteMany({
+    where: { title: { contains: "Seed Deal" } },
+})
+```
+
+No filtra por `userId` y borra deals de **todos** los usuarios. Además, los deals se crean de nuevo en cada ejecución, duplicando datos.
+
+**Recomendación:**
+
+- Filtrar por `userId`.
+- Usar `upsert` con IDs fijos (`seed-deal-1`, etc.).
+- Añadir fixtures de cotizaciones, facturas, interacciones y recordatorios.
+- Mantener el bloqueo de producción y `SEED_PASSWORD`.
+
+**Esfuerzo:** bajo.
+
+---
+
+### 4.3 Arquitectura y API
+
+#### R-13 — Las páginas cargan datos desde el cliente después del render
+
+**Severidad:** media-alta  
+**Ubicación:** `src/app/(dashboard)/clientes/page.tsx`, `pipeline/page.tsx`, `cotizaciones/page.tsx`, `facturas/page.tsx`, `reportes/page.tsx`.
+
+**Problema:** todas usan `useEffect` + `fetch` al montar. Esto produce pantalla vacía inicial, cascadas de peticiones, estados de error silenciosos y ausencia de `loading.tsx`/`error.tsx`.
+
+**Recomendación:**
+
+- Migrar las lecturas a Server Components.
+- Migrar las mutaciones a Server Actions o mantener las API routes y llamarlas desde acciones.
+- Añadir `loading.tsx`, `error.tsx` y `not-found.tsx`.
+- Mientras tanto, añadir estados de error con reintento y skeletons.
+
+**Esfuerzo:** alto.
+
+---
+
+#### R-14 — Interacciones y recordatorios existen pero no tienen UI conectada
+
+**Severidad:** alta (funcionalidad incompleta)  
+**Ubicación:** `src/components/interacciones/*`, `src/components/recordatorios/*`.
+
+**Problema:** `InteractionForm`, `InteractionList`, `ReminderForm` y `ReminderList` no se renderizan en ninguna página. El dashboard solo muestra los últimos registros; no hay forma de crear, completar, editar o borrar desde la interfaz.
+
+**Recomendación:**
+
+- Crear una vista de detalle de deal (`/pipeline/[id]` o drawer) con pestañas: información, cotizaciones, facturas, interacciones y recordatorios.
+- Reutilizar los componentes existentes.
+- Añadir también `description` y `expectedCloseDate` a esa vista.
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-15 — Boilerplate duplicado y hardening inconsistente en las API routes
+
+**Severidad:** media-alta  
+**Ubicación:** `src/app/api/clientes/route.ts:70`, `src/app/api/deals/route.ts:71`, `src/app/api/cotizaciones/route.ts:132`, `src/app/api/registro/route.ts:29`, `src/app/api/facturas/route.ts:99`.
+
+**Problema:**
+
+- `readJsonBody` (límite de 1 MB) solo se usa en facturas, interacciones y recordatorios.
+- `mutationLimiter` solo se usa en `POST /api/facturas`.
+- Clientes, deals, cotizaciones y registro siguen usando `request.json()` sin límite.
+- Cada ruta repite auth, `isSameOrigin`, parseo y manejo de errores.
+
+**Impacto:** `AUDITORIA.md` marca el rate limiting global y el límite de payload como completados, pero no es así.
+
+**Recomendación:**
+
+- Crear helpers `withAuth`, `withMutation`, `parseBody`, `apiError`.
+- Aplicarlos a todas las mutaciones (`POST`, `PUT`, `PATCH`, `DELETE`).
+- Usar `readJsonBody` en todas las rutas que lean JSON.
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-16 — Respuestas y tipos inconsistentes
+
+**Severidad:** media  
+**Ubicación:** API routes y páginas cliente.
+
+**Problema:** unas rutas devuelven `{ success: true }`, otras la entidad completa. Los importes llegan como `string` o `number` según el caso. El frontend usa `Number(...)`, `any` y tipos duplicados.
+
+**Recomendación:**
+
+- Definir DTOs compartidos y un mapeo único Prisma → JSON.
+- Normalizar `Decimal` a `number` o `string` en un solo lugar.
+- Reutilizar tipos entre API y UI.
+- Documentar el formato de error (`{ error, details? }`) y mantenerlo.
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-17 — Falta una vista de detalle de deal y de cliente
+
+**Severidad:** media  
+**Ubicación:** `src/app/(dashboard)/pipeline/page.tsx`, `src/app/(dashboard)/clientes/page.tsx`.
+
+**Problema:** el pipeline solo muestra tarjetas y un diálogo de cotización. No hay detalle del deal con descripción, fecha estimada de cierre, interacciones, recordatorios ni facturas. Los clientes solo tienen tabla y formulario; no hay vista 360 con sus deals, documentos e historial.
+
+**Recomendación:**
+
+- Deal detail con pestañas.
+- Client detail con deals, facturas, cotizaciones e interacciones.
+- Añadir `expectedCloseDate` y `description` al formulario del pipeline.
+
+**Esfuerzo:** medio-alto.
+
+---
+
+#### R-18 — El PDF se carga en el bundle inicial
+
+**Severidad:** baja-media  
+**Ubicación:** `src/components/cotizaciones/quote-detail-dialog.tsx:22`, `quote-pdf.tsx`.
+
+**Problema:** `@react-pdf/renderer` se importa de forma estática en un componente cliente. Es una dependencia pesada que puede aumentar el bundle inicial.
+
+**Recomendación:**
+
+- Cargar `pdf` y `QuotePdf` con `dynamic import` al hacer clic en “Descargar PDF”.
+- Añadir el link al DOM antes de `click()` y revocar el `ObjectURL` con un pequeño delay para Safari/Firefox.
+
+**Esfuerzo:** bajo.
+
+---
+
+### 4.4 Seguridad y cuentas
+
+#### R-19 — Registro sin verificación de email y respuesta anti-enumeración engañosa
+
+**Severidad:** alta  
+**Ubicación:** `src/app/api/registro/route.ts:39-65`, `src/app/(auth)/registro/page.tsx:53-55`, `src/app/(auth)/login/page.tsx`.
+
+**Problema:** el endpoint responde 202 siempre, incluso si el email ya existe, pero **no envía ningún correo de verificación**. Alguien puede registrar el email de otra persona y bloquearla. Además, la página de login no lee `?registered=true`, así que el usuario no ve confirmación.
+
+**Recomendación:**
+
+- Implementar verificación con token de un solo uso (SMTP/Resend).
+- O, como paso intermedio, devolver 409 y mostrar un mensaje claro (con el trade-off de enumeración).
+- Mostrar el mensaje de registro exitoso en `/login`.
+
+**Esfuerzo:** medio-alto.
+
+---
+
+#### R-20 — No hay recuperación de contraseña ni revocación de sesiones JWT
+
+**Severidad:** media-alta  
+**Ubicación:** `src/lib/auth.ts`.
+
+**Problema:** la estrategia es JWT. Si cambias la contraseña, los tokens existentes siguen siendo válidos hasta su expiración (8 horas). No existe flujo de reset.
+
+**Recomendación:**
+
+- Implementar reset de contraseña con token de un solo uso.
+- Añadir `tokenVersion` al usuario y comprobarlo en el callback `jwt`, o migrar a sesiones de base de datos.
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-21 — Rate limiting y lockout en memoria
+
+**Severidad:** media  
+**Ubicación:** `src/lib/rate-limit.ts`.
+
+**Problema:** el limitador y el bloqueo progresivo viven en memoria. Se reinician con el proceso y no funcionan con varias instancias.
+
+**Recomendación:**
+
+- Migrar a Redis/Upstash o a PostgreSQL con `rate-limiter-flexible`.
+- Mantener el fallback en memoria solo para desarrollo.
+- Aplicarlo a todas las mutaciones, no solo a facturas.
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-22 — `@auth/prisma-adapter` está instalado pero no se usa
+
+**Severidad:** baja-media  
+**Ubicación:** `package.json`, `src/lib/auth.ts`, `prisma/schema.prisma`.
+
+**Problema:** el adapter está en dependencias, pero Auth.js usa JWT + Credentials. El modelo `User` tampoco tiene los campos que espera el adapter (`emailVerified`, `accounts`, `sessions`).
+
+**Recomendación:**
+
+- Eliminar la dependencia si se mantiene JWT.
+- O migrar a sesiones de base de datos y añadir los modelos/campos del adapter.
+
+**Esfuerzo:** bajo (eliminar) / alto (migrar).
+
+---
+
+#### R-23 — `trustHost` no está configurado
+
+**Severidad:** media en despliegues self-hosted  
+**Ubicación:** `src/lib/auth.ts`.
+
+**Problema:** Auth.js puede lanzar `UntrustedHost` fuera de Vercel si no se configura `trustHost` o `AUTH_TRUST_HOST`.
+
+**Recomendación:** configurar `trustHost` según entorno y documentarlo en `.env.example`/README.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-24 — Enumeración de usuarios por timing en login
+
+**Severidad:** baja-media  
+**Ubicación:** `src/lib/auth.ts:65-85`.
+
+**Problema:** si el usuario no existe, no se ejecuta `bcrypt.compare`. La diferencia de tiempo puede permitir enumerar cuentas.
+
+**Recomendación:** comparar siempre contra un hash dummy cuando el usuario no exista.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-25 — CSP duplicada y HSTS en desarrollo
+
+**Severidad:** baja  
+**Ubicación:** `next.config.js`, `src/proxy.ts`.
+
+**Problema:** la CSP está definida en dos lugares. El nonce funciona (verificado), pero dos fuentes pueden derivar en políticas distintas. HSTS se envía también en desarrollo.
+
+**Recomendación:**
+
+- Dejar una sola fuente de verdad (preferiblemente `proxy.ts`).
+- Enviar HSTS solo en producción.
+- Añadir `Content-Security-Policy-Report-Only` y un endpoint de reportes para una migración segura.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-26 — `AUDITORIA.md` está desactualizado
+
+**Severidad:** baja-media (documentación)  
+**Ubicación:** `AUDITORIA.md`.
+
+**Problema:** el cuerpo dice que no hay proxy, rate limiting ni cabeceras, mientras el checklist los marca como implementados. También afirma que el rate limiting global y el límite de payload están completos, pero no es así (R-15).
+
+**Recomendación:** actualizar el documento o moverlo a `docs/security.md` con fecha y estado real.
+
+**Esfuerzo:** bajo.
+
+---
+
+### 4.5 UX y accesibilidad
+
+#### R-27 — Uso de `confirm()` y `alert()`
+
+**Ubicación:** `src/app/(dashboard)/clientes/page.tsx:64`, `pipeline/page.tsx:187,192`, `src/components/recordatorios/reminder-list.tsx:69`, `facturas/invoice-detail-dialog.tsx:80`, `cotizaciones/quote-detail-dialog.tsx:94`.
+
+**Problema:** bloquean la UI, no son accesibles ni consistentes con los diálogos de Radix.
+
+**Recomendación:** usar `AlertDialog` para confirmaciones y un sistema de toasts para errores.
+
+**Esfuerzo:** bajo-medio.
+
+---
+
+#### R-28 — Botones icónicos sin `aria-label`
+
+**Ubicación:** `src/app/(dashboard)/clientes/page.tsx:202-218`, formularios de ítems en cotizaciones/facturas.
+
+**Problema:** los botones de editar/borrar solo tienen icono; los lectores de pantalla no tienen contexto.
+
+**Recomendación:** añadir `aria-label` descriptivo (`Editar cliente X`, `Eliminar cliente X`).
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-29 — Notificaciones sin tipo ni `aria-live`
+
+**Ubicación:** `src/app/(dashboard)/clientes/page.tsx:94-104`.
+
+**Problema:** el parámetro `type` se ignora y todas las notificaciones se pintan verdes. No hay `role="status"` ni `aria-live`. Además, el `setTimeout` puede actualizar estado después del desmontaje.
+
+**Recomendación:** estilos por tipo, `role="status"`, limpieza de timers y un componente de toast reutilizable.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-30 — Sidebar no responsive
+
+**Ubicación:** `src/components/sidebar.tsx:31`.
+
+**Problema:** ancho fijo de 192 px y `h-screen`; en móvil reduce demasiado el área de contenido y no hay navegación colapsable.
+
+**Recomendación:** drawer en móvil, colapso en desktop y estado activo con `pathname.startsWith`.
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-31 — Drag-and-drop HTML5 en lugar de dnd-kit
+
+**Ubicación:** `src/app/(dashboard)/pipeline/page.tsx:108-127`.
+
+**Problema:** el PRD indica `@dnd-kit`, pero la implementación usa drag-and-drop HTML5 nativo. No funciona en touch y no tiene alternativa por teclado. Tampoco hay actualización optimista: si el PATCH falla, la tarjeta vuelve sin explicación.
+
+**Recomendación:** migrar a dnd-kit con `useOptimistic` y rollback; o añadir botones “mover a etapa” como alternativa accesible.
+
+**Esfuerzo:** medio.
+
+---
+
+#### R-32 — Los formularios no muestran errores de API
+
+**Ubicación:** `src/components/cotizaciones/quote-form.tsx:108-129`, `src/components/facturas/invoice-form.tsx:153-177`.
+
+**Problema:** si la API falla, solo se hace `console.error`; el diálogo queda abierto sin explicar nada.
+
+**Recomendación:** mostrar el mensaje de error en el formulario y mantener el estado de carga.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-33 — Locale y moneda inconsistentes
+
+**Ubicación:** `src/lib/utils.ts:8-31`, `quote-form.tsx`, `invoice-form.tsx`, `quote-detail-dialog.tsx`.
+
+**Problema:** `formatCurrency` usa `es-ES`/USD, varias pantallas usan `es-MX` y `$`, y el producto habla de RUT/RUN/DNI chilenos. Los importes se formatean de formas distintas.
+
+**Recomendación:** definir una configuración única (`es-CL`/CLP o multi-moneda) y reutilizarla en toda la UI y PDFs.
+
+**Esfuerzo:** bajo-medio.
+
+---
+
+#### R-34 — Falta de estados vacíos, skeletons y feedback de error
+
+**Ubicación:** páginas del dashboard.
+
+**Problema:** los estados de carga son textos “Cargando…” y los errores de red dejan listas vacías sin explicación.
+
+**Recomendación:** skeletons, empty states con CTA y mensajes de error con reintento.
+
+**Esfuerzo:** bajo-medio.
+
+---
+
+### 4.6 Calidad, CI y documentación
+
+#### R-35 — El chequeo de cabeceras del CI probablemente falla
+
+**Ubicación:** `.github/workflows/ci.yml`.
+
+**Problema:** el workflow usa:
+
+```bash
+pnpm run start -- -p 3000
+```
+
+Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyecto (`Invalid project directory ... -p`). El mismo patrón se reprodujo durante la revisión.
+
+**Recomendación:** usar `pnpm exec next start -p 3000` o `pnpm start -p 3000`. Añadir un `wait-on`/healthcheck antes de `curl`.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-36 — Cobertura de ramas insuficiente en CI
+
+**Ubicación:** `.github/workflows/ci.yml`.
+
+**Problema:** solo corre en `main`, `master` y `fix/**`; no cubre `develop` ni `feature/**`. Los PR solo se validan contra `main`/`master`.
+
+**Recomendación:** incluir `develop` y todas las ramas de feature, y ejecutar en todos los PR.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-37 — No hay tests y los de TestSprite están obsoletos
+
+**Ubicación:** `testsprite_tests/`.
+
+**Problema:** no hay tests unitarios, de integración ni E2E en CI. Los tests de TestSprite son de marzo, apuntan a `/contactos` y `/empresas` (rutas que ya no existen) y hablan de “módulo en desarrollo”.
+
+**Recomendación:**
+
+- Vitest para validaciones, numeración, máquina de estados y cálculos.
+- Playwright para auth, CRUD, pipeline, cotizaciones y facturas.
+- Eliminar o regenerar `testsprite_tests/`.
+
+**Esfuerzo:** alto.
+
+---
+
+#### R-38 — Falta `packageManager` y `engines`
+
+**Ubicación:** `package.json`, `.github/workflows/ci.yml`.
+
+**Problema:** el CI usa pnpm 10 y el entorno local pnpm 12. No hay `packageManager` ni `engines`, así que la versión no está fijada.
+
+**Recomendación:** añadir `"packageManager": "pnpm@12.x"` y `"engines": { "node": ">=22" }`, y usar Corepack en CI.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-39 — `@types/node` no coincide con el runtime
+
+**Ubicación:** `package.json`.
+
+**Problema:** `@types/node` está en `^26.6.6`, mientras el README recomienda Node 22. Esto permite usar APIs que no existen en producción.
+
+**Recomendación:** alinear a `@types/node@^22` o subir el runtime a Node 26 de forma explícita.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-40 — `tsconfig.tsbuildinfo` está trackeado
+
+**Ubicación:** `tsconfig.tsbuildinfo`, `.gitignore`.
+
+**Problema:** es un artefacto de build y no debería estar en git.
+
+**Recomendación:** añadir `*.tsbuildinfo` a `.gitignore` y eliminarlo del índice (`git rm --cached tsconfig.tsbuildinfo`).
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-41 — El script de seed no es ejecutable tal como está
+
+**Ubicación:** `package.json:11`, `README.md`.
+
+**Problema:** el script usa `npx ts-node` sin tener `ts-node` instalado, y el README propone `node --env-file=.env prisma/seed.ts`, que no ejecuta TypeScript por sí solo.
+
+**Recomendación:** añadir `tsx` como devDependency y usar `tsx prisma/seed.ts`. Documentar un único comando.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-42 — Dependencias y componentes sin uso
+
+**Dependencias:** `@tanstack/react-table`, `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`, `@auth/prisma-adapter`, `date-fns`, `@radix-ui/react-toast`, `@radix-ui/react-popover`, `@radix-ui/react-dropdown-menu`, `@radix-ui/react-tabs`.
+
+**Componentes UI sin uso:** `dropdown-menu.tsx`, `popover.tsx`, `tabs.tsx`, `toast` (no existe componente), entre otros.
+
+**Recomendación:** eliminar lo que no se use o empezar a usarlo. Si se migra el Kanban a dnd-kit (R-31), conservar `@dnd-kit/*`.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-43 — `PRD.md` está desactualizado
+
+**Ubicación:** `PRD.md:36-43`.
+
+**Problema:** describe contactos y empresas separados, pero el código usa un `Client` unificado. También promete dnd-kit y vistas de detalle que no existen.
+
+**Recomendación:** actualizar el PRD al modelo actual y marcar explícitamente lo que está pendiente.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-44 — Next 16 genera `AGENTS.md` automáticamente
+
+**Ubicación:** raíz del proyecto, `next.config.js`.
+
+**Problema:** al ejecutar `next dev`, Next 16 crea `AGENTS.md` como archivo no trackeado. Puede ensuciar el árbol en cada desarrollo.
+
+**Recomendación:** decidir si se commitea (puede ser útil para agentes) o se desactiva con `agentRules: false` en `next.config.js`.
+
+**Esfuerzo:** bajo.
+
+---
+
+#### R-45 — Falta observabilidad y healthcheck
+
+**Ubicación:** proyecto en general.
+
+**Problema:** solo hay `console.error`, sin request ID, sin healthcheck y sin captura centralizada de errores.
+
+**Recomendación:** añadir `/api/health`, logs estructurados y, opcionalmente, Sentry.
+
+**Esfuerzo:** bajo-medio.
+
+---
+
+## 5. Inventario del proyecto
+
+### 5.1 Stack y versiones principales
+
+| Paquete | Versión |
+|---|---|
+| next | 16.4.6 |
+| react / react-dom | 19.3.1 |
+| next-auth | 5.0.0-beta.32 |
+| @prisma/client / prisma | 6.19.3 |
+| typescript | 5.9.3 |
+| eslint | 9.39.5 |
+| eslint-config-next | 16.4.6 |
+| tailwindcss | 3.4.19 |
+| zod | 3.25.76 |
+| recharts | 2.15.4 |
+| @react-pdf/renderer | 4.9.0 |
+| @tanstack/react-table | 8.21.3 (sin uso) |
+| @dnd-kit/* | 6.3.1 / 9.0.0 / 3.2.2 (sin uso) |
+| date-fns | 4.4.0 (sin uso) |
+| bcryptjs | 2.4.3 |
+
+### 5.2 Estructura relevante
+
+```
+prisma/
+  schema.prisma
+  seed.ts
+src/
+  app/
+    (auth)/login, registro
+    (dashboard)/clientes, cotizaciones, facturas, pipeline, reportes, page.tsx
+    api/
+      auth/[...nextauth]
+      clientes, deals, cotizaciones, facturas
+      interacciones, recordatorios
+      registro
+      reportes/{conversion,revenue,stages}
+  components/
+    clientes, cotizaciones, facturas, interacciones, recordatorios, reportes, dashboard
+    ui/*
+  lib/
+    auth.ts, prisma.ts, dashboard-data.ts, rate-limit.ts, utils.ts
+    http/{request,same-origin}.ts
+    validations/*
+  proxy.ts
+```
+
+### 5.3 API routes existentes
+
+- `POST /api/registro`
+- `GET/POST /api/auth/[...nextauth]`
+- `GET/POST /api/clientes`, `GET/PUT/DELETE /api/clientes/[id]`
+- `GET/POST /api/deals`, `PATCH/DELETE /api/deals/[id]`
+- `GET/POST /api/cotizaciones`, `GET/PUT/PATCH/DELETE /api/cotizaciones/[id]`
+- `GET/POST /api/facturas`, `GET/PATCH/DELETE /api/facturas/[id]`
+- `GET/POST /api/interacciones`, `DELETE /api/interacciones/[id]`
+- `GET/POST /api/recordatorios`, `PATCH/DELETE /api/recordatorios/[id]`
+- `GET /api/reportes/revenue`
+- `GET /api/reportes/conversion`
+- `GET /api/reportes/stages`
+
+### 5.4 Componentes huérfanos
+
+- `src/components/interacciones/interaction-form.tsx`
+- `src/components/interacciones/interaction-list.tsx`
+- `src/components/recordatorios/reminder-form.tsx`
+- `src/components/recordatorios/reminder-list.tsx`
+
+No se importan desde ninguna página.
+
+### 5.5 Archivos que no existen
+
+- `prisma/migrations/`
+- `src/app/**/loading.tsx`
+- `src/app/**/error.tsx`
+- `src/app/**/not-found.tsx`
+- `Dockerfile`
+- `docker-compose.yml`
+- `.nvmrc`
+- Tests unitarios/E2E propios
+
+### 5.6 Documentación existente
+
+- `README.md`: actualizado a Next 16 y al modelo de clientes unificado.
+- `PRD.md`: desactualizado (contactos/empresas separados).
+- `AUDITORIA.md`: desactualizado respecto al hardening real.
+- `SEND_EMAIL.md`: plan detallado de envío de correos, **pendiente de implementación**.
+- `testsprite_tests/`: suite antigua, no ejecutada en CI y con rutas obsoletas.
+
+---
+
+## 6. Discrepancias entre documentación y código
+
+| Documento | Dice | Realidad |
+|---|---|---|
+| `README.md` | Rate limiting global y payload máximo de 1 MB en todas las rutas | Solo algunas rutas lo aplican |
+| `AUDITORIA.md` | Rate limiting global, proxy, cabeceras y límites completados | Parcialmente implementado; el cuerpo del documento está desactualizado |
+| `PRD.md` | Contactos y empresas separados; dnd-kit; vistas de detalle | `Client` unificado; HTML5 DnD; no hay detalle de deal |
+| `SEND_EMAIL.md` | Plan de correo | No implementado; solo variables en `.env.example` |
+| `testsprite_tests/` | Rutas `/contactos`, `/empresas`, módulos en desarrollo | Rutas actuales: `/clientes`, `/pipeline`; módulos implementados |
+| Plan de tests | Filtros de fecha y exportación en reportes | No existen en la UI |
+
+---
+
+## 7. Roadmap sugerido
+
+### Fase 0 — Bloqueantes (prioridad máxima)
+
+- [ ] Corregir numeración multi-tenant de cotizaciones y facturas (R-01).
+- [ ] Corregir doble impuesto al facturar desde cotización (R-02).
+- [ ] Añadir columna `NEGOCIACION` al Kanban (R-03).
+- [ ] Generar migración inicial de Prisma (R-04).
+- [ ] Corregir transiciones de estado de cotización (R-05).
+- [ ] Añadir advertencia/soft delete al borrar deals con documentos (R-06).
+- [ ] Arreglar CI (`next start`), ramas y `packageManager` (R-35, R-36, R-38).
+- [ ] Quitar `tsconfig.tsbuildinfo` del índice (R-40).
+- [ ] Arreglar script de seed y hacerlo idempotente (R-12, R-41).
+
+### Fase 1 — Producto y arquitectura
+
+- [ ] Vista de detalle de deal con interacciones y recordatorios (R-14, R-17).
+- [ ] Server Components/Server Actions para lecturas (R-13).
+- [ ] Paginación y búsqueda en servidor (R-09).
+- [ ] `loading.tsx`, `error.tsx`, empty states y skeletons (R-13, R-34).
+- [ ] Reemplazar `confirm`/`alert` y mejorar accesibilidad (R-27, R-28, R-29).
+- [ ] Sidebar responsive (R-30).
+- [ ] Migrar el Kanban a dnd-kit con optimistic UI (R-31).
+
+### Fase 2 — Negocio
+
+- [ ] Envío de correos según `SEND_EMAIL.md`.
+- [ ] PDF de factura y envío.
+- [ ] Facturas vencidas automáticas (R-10).
+- [ ] Reportes con filtros de fecha y exportación CSV.
+- [ ] Verificación de email y reset de contraseña (R-19, R-20).
+
+### Fase 3 — Robustez
+
+- [ ] Redis/Upstash para rate limiting (R-21).
+- [ ] Revocación de sesiones JWT (R-20).
+- [ ] Tests unitarios/E2E en CI (R-37).
+- [ ] Observabilidad y healthcheck (R-45).
+- [ ] Limpieza de dependencias y documentación (R-42, R-43, R-26).
+
+---
+
+## 8. Anexo — Evidencias y comandos útiles
+
+### Verificación de CSP/nonce
+
+Se arrancó `next dev` y se comparó, en la **misma petición**, el nonce del header `Content-Security-Policy` con el nonce de los `<script>`:
+
+```bash
+curl -s -D /tmp/opencode/hdr.txt -o /tmp/opencode/body.html http://127.0.0.1:3101/login
+grep -i '^content-security-policy' /tmp/opencode/hdr.txt
+grep -o 'nonce="[^"]*"' /tmp/opencode/body.html | sort -u
+```
+
+Resultado: ambos nonces coincidieron. El mecanismo funciona.
+
+### Comprobación de migraciones
+
+```bash
+ls prisma/
+# schema.prisma  seed.ts
+```
+
+No existe `prisma/migrations`.
+
+### Comprobación de archivos trackeados
+
+```bash
+git ls-files tsconfig.tsbuildinfo
+# tsconfig.tsbuildinfo
+```
+
+### Comprobación de dependencias sin uso
+
+```bash
+grep -rl "@tanstack/react-table" src
+grep -rl "@dnd-kit" src
+grep -rl "date-fns" src
+grep -rl "@auth/prisma-adapter" src
+```
+
+Sin resultados en todos los casos.
+
+### Reproducción del problema de numeración
+
+Con dos usuarios en la misma base:
+
+1. Usuario A crea una cotización → `COT-2026-001`.
+2. Usuario B crea una cotización → calcula `COT-2026-001`, detecta colisión, repite 10 veces y devuelve 500.
+
+Un test de integración con dos usuarios debería cubrir este caso.
+
+---
+
+> **Conclusión:** el proyecto está por encima de la media en hardening y estructura, pero necesita cerrar los bloqueantes de numeración, impuestos y Kanban antes de agregar nuevas funcionalidades. La deuda más importante después de eso es la capa de datos (migraciones, índices, paginación) y la experiencia de detalle del deal, que es donde se concentran las funciones ya implementadas pero inaccesibles.
