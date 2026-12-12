@@ -951,13 +951,25 @@ No se importan desde ninguna página.
 
 ### Fase 1 — Producto y arquitectura
 
-- [ ] Vista de detalle de deal con interacciones y recordatorios (R-14, R-17).
-- [ ] Server Components/Server Actions para lecturas (R-13).
-- [ ] Paginación y búsqueda en servidor (R-09).
-- [ ] `loading.tsx`, `error.tsx`, empty states y skeletons (R-13, R-34).
-- [ ] Reemplazar `confirm`/`alert` y mejorar accesibilidad (R-27, R-28, R-29).
-- [ ] Sidebar responsive (R-30).
-- [ ] Migrar el Kanban a dnd-kit con optimistic UI (R-31).
+> **Estado:** completada (12-dic-2026). Implementación en la rama `develop`.
+
+- [x] Vista de detalle de deal con interacciones y recordatorios (R-14, R-17).
+- [x] Server Components/Server Actions para lecturas (R-13).
+- [x] Paginación y búsqueda en servidor (R-09).
+- [x] `loading.tsx`, `error.tsx`, empty states y skeletons (R-13, R-34).
+- [x] Reemplazar `confirm`/`alert` y mejorar accesibilidad (R-27, R-28, R-29).
+- [x] Sidebar responsive (R-30).
+- [x] Migrar el Kanban a dnd-kit con optimistic UI (R-31).
+
+**Notas de implementación:**
+
+- Capa de datos y DTOs compartidos en `src/types/crm.ts` y `src/lib/data/` (`clients`, `deals`, `quotes`, `invoices`, `interactions`, `reminders`) con serialización consistente de `Decimal` y `Date`, paginación por cursor (`limit`/`cursor`) y búsqueda/filtros en servidor.
+- `/clientes`, `/pipeline`, `/cotizaciones`, `/facturas` y `/reportes` migrados a Server Components; el pipeline solo carga el resumen de la última cotización (sin `items`) y obtiene el detalle bajo demanda.
+- Nuevas vistas `/pipeline/[id]` (con pestañas de información, interacciones, recordatorios, cotizaciones y facturas) y `/clientes/[id]` (vista 360° con deals, interacciones, cotizaciones y facturas), más campos `description` y `expectedCloseDate` en el formulario de deal.
+- Kanban migrado a `@dnd-kit/core` (`PointerSensor`, `TouchSensor`, `KeyboardSensor`, `DragOverlay`), menú accesible "Mover a etapa" y actualización optimista con rollback y toast de error.
+- Reemplazados todos los `confirm()`/`alert()` por `ConfirmDialog` (`AlertDialog` semantics) y `ToastProvider` (`@radix-ui/react-toast` con `aria-live`), más `aria-label` descriptivos y manejo de errores en formularios.
+- Sidebar responsive con drawer móvil, colapso en desktop y ruta activa con `startsWith`; agregados `loading.tsx`, `error.tsx`, `not-found.tsx`, `Skeleton` y `EmptyState`.
+- Verificación ejecutada tras los cambios: `tsc --noEmit`, `pnpm run lint` (0 errores) y `pnpm run build` correctos.
 
 ### Fase 2 — Negocio
 

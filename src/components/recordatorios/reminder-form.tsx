@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useCallback } from "react"
 import { useForm, Controller } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Button } from "@/components/ui/button"
@@ -15,9 +15,17 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog"
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from "@/components/ui/select"
+import { useToast } from "@/components/ui/toast"
 import { createReminderSchema, CreateReminderData } from "@/lib/validations/reminder"
 
-interface Deal {
+interface DealOption {
     id: string
     title: string
 }
@@ -26,12 +34,21 @@ interface ReminderFormProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     preselectedDealId?: string
+    deals?: DealOption[]
     onSuccess: () => void
 }
 
-export function ReminderForm({ open, onOpenChange, preselectedDealId, onSuccess }: ReminderFormProps) {
+export function ReminderForm({
+    open,
+    onOpenChange,
+    preselectedDealId,
+    deals: initialDeals,
+    onSuccess,
+}: ReminderFormProps) {
     const [loading, setLoading] = useState(false)
-    const [deals, setDeals] = useState<Deal[]>([])
+    const [submitError, setSubmitError] = useState<string | null>(null)
+    const [deals, setDeals] = useState<DealOption[]>(initialDeals ?? [])
+    const { toast } = useToast()
 
     const {
         register,
@@ -49,20 +66,25 @@ export function ReminderForm({ open, onOpenChange, preselectedDealId, onSuccess 
         },
     })
 
-    const fetchDeals = async () => {
+    const fetchDeals = useCallback(async () => {
+        if (initialDeals && initialDeals.length > 0) {
+            setDeals(initialDeals)
+            return
+        }
         try {
-            const response = await fetch("/api/deals")
+            const response = await fetch("/api/deals?limit=100")
             if (response.ok) {
                 const data = await response.json()
-                setDeals(data)
+                setDeals(Array.isArray(data) ? data : (data.items ?? []))
             }
         } catch (error) {
             console.error("Error fetching deals:", error)
         }
-    }
+    }, [initialDeals])
 
-    const handleOpenChange = (open: boolean) => {
-        if (open) {
+    const handleOpenChange = (nextOpen: boolean) => {
+        if (nextOpen) {
+            setSubmitError(null)
             fetchDeals()
             reset({
                 dealId: preselectedDealId ?? "",
@@ -71,11 +93,12 @@ export function ReminderForm({ open, onOpenChange, preselectedDealId, onSuccess 
                 completed: false,
             })
         }
-        onOpenChange(open)
+        onOpenChange(nextOpen)
     }
 
     const onSubmit = async (data: CreateReminderData) => {
         setLoading(true)
+        setSubmitError(null)
         try {
             const response = await fetch("/api/recordatorios", {
                 method: "POST",
@@ -84,11 +107,19 @@ export function ReminderForm({ open, onOpenChange, preselectedDealId, onSuccess 
             })
 
             if (response.ok) {
+                toast({
+                    title: "Recordatorio creado",
+                    variant: "success",
+                })
                 onSuccess()
                 onOpenChange(false)
+            } else {
+                const err = await response.json().catch(() => null)
+                setSubmitError(err?.error || "No se pudo guardar el recordatorio")
             }
         } catch (error) {
             console.error("Error saving reminder:", error)
+            setSubmitError("Error de conexión al guardar el recordatorio")
         } finally {
             setLoading(false)
         }
@@ -107,23 +138,26 @@ export function ReminderForm({ open, onOpenChange, preselectedDealId, onSuccess 
                     <div className="grid gap-4 py-4">
                         {!preselectedDealId && (
                             <div className="space-y-2">
-                                <Label htmlFor="dealId">Deal *</Label>
+                                <Label htmlFor="reminder-dealId">Deal *</Label>
                                 <Controller
                                     name="dealId"
                                     control={control}
                                     render={({ field }) => (
-                                        <select
-                                            value={field.value ?? ""}
-                                            onChange={(e) => field.onChange(e.target.value)}
-                                            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                                        <Select
+                                            value={field.value || undefined}
+                                            onValueChange={field.onChange}
                                         >
-                                            <option value="">Seleccionar deal</option>
-                                            {deals.map((deal) => (
-                                                <option key={deal.id} value={deal.id}>
-                                                    {deal.title}
-                                                </option>
-                                            ))}
-                                        </select>
+                                            <SelectTrigger id="reminder-dealId">
+                                                <SelectValue placeholder="Seleccionar deal" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {deals.map((deal) => (
+                                                    <SelectItem key={deal.id} value={deal.id}>
+                                                        {deal.title}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
                                     )}
                                 />
                                 {errors.dealId && (
@@ -133,9 +167,9 @@ export function ReminderForm({ open, onOpenChange, preselectedDealId, onSuccess 
                         )}
 
                         <div className="space-y-2">
-                            <Label htmlFor="message">Mensaje *</Label>
+                            <Label htmlFor="reminder-message">Mensaje *</Label>
                             <Textarea
-                                id="message"
+                                id="reminder-message"
                                 rows={2}
                                 placeholder="¿Qué necesitas recordar?"
                                 {...register("message")}
@@ -146,12 +180,22 @@ export function ReminderForm({ open, onOpenChange, preselectedDealId, onSuccess 
                         </div>
 
                         <div className="space-y-2">
-                            <Label htmlFor="dueDate">Fecha y hora *</Label>
-                            <Input id="dueDate" type="datetime-local" {...register("dueDate")} />
+                            <Label htmlFor="reminder-dueDate">Fecha y hora *</Label>
+                            <Input
+                                id="reminder-dueDate"
+                                type="datetime-local"
+                                {...register("dueDate")}
+                            />
                             {errors.dueDate && (
                                 <span className="text-sm text-red-500">{errors.dueDate.message}</span>
                             )}
                         </div>
+
+                        {submitError && (
+                            <p role="alert" className="text-sm text-red-600">
+                                {submitError}
+                            </p>
+                        )}
                     </div>
                     <DialogFooter>
                         <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

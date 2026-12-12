@@ -4,38 +4,34 @@ import { prisma } from "@/lib/prisma"
 import { createReminderSchema } from "@/lib/validations/reminder"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
+import { listReminders, reminderSelect } from "@/lib/data/reminders"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
 }
 
-const reminderSelect = {
-    id: true,
-    dealId: true,
-    message: true,
-    dueDate: true,
-    completed: true,
-    completedAt: true,
-    createdAt: true,
-    updatedAt: true,
-    deal: { select: { id: true, title: true } },
-}
-
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
         const session = await auth()
         if (!session?.user?.id) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const reminders = await prisma.reminder.findMany({
-            where: { userId: session.user.id },
-            select: reminderSelect,
-            orderBy: { dueDate: "asc" },
+        const { searchParams } = new URL(request.url)
+        const completedParam = searchParams.get("completed")
+        const completed =
+            completedParam === "true" ? true : completedParam === "false" ? false : null
+
+        const result = await listReminders({
+            userId: session.user.id,
+            dealId: searchParams.get("dealId"),
+            completed,
+            cursor: searchParams.get("cursor"),
+            limit: searchParams.get("limit"),
         })
 
-        return NextResponse.json(reminders, { headers: noStoreHeaders })
+        return NextResponse.json(result, { headers: noStoreHeaders })
     } catch (error) {
         console.error("reminders_fetch_failed", error)
         return NextResponse.json({ error: "Error al obtener recordatorios" }, { status: 500 })

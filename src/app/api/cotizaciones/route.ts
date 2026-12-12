@@ -4,34 +4,11 @@ import { prisma } from "@/lib/prisma"
 import { createQuoteSchema } from "@/lib/validations/quote"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { nextQuoteNumber } from "@/lib/numbering"
+import { listQuotes, quoteSelect } from "@/lib/data/quotes"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
-}
-
-const quoteSelect = {
-    id: true,
-    dealId: true,
-    quoteNumber: true,
-    status: true,
-    items: true,
-    subtotal: true,
-    tax: true,
-    taxRate: true,
-    total: true,
-    validUntil: true,
-    notes: true,
-    sentAt: true,
-    createdAt: true,
-    updatedAt: true,
-    deal: {
-        select: {
-            id: true,
-            title: true,
-            client: { select: { name: true, type: true } },
-        },
-    },
 }
 
 /**
@@ -47,7 +24,7 @@ function calculateTotals(
     return { subtotal, tax, total }
 }
 
-// GET /api/cotizaciones — Lista cotizaciones del usuario autenticado
+// GET /api/cotizaciones — Lista cotizaciones paginadas del usuario autenticado
 export async function GET(request: NextRequest) {
     try {
         const session = await auth()
@@ -67,17 +44,16 @@ export async function GET(request: NextRequest) {
                 ? (status as QuoteStatus)
                 : null
 
-        const quotes = await prisma.quote.findMany({
-            where: {
-                userId: session.user.id,
-                ...(dealId && { dealId }),
-                ...(statusFilter && { status: statusFilter }),
-            },
-            select: quoteSelect,
-            orderBy: { createdAt: "desc" },
+        const result = await listQuotes({
+            userId: session.user.id,
+            dealId,
+            status: statusFilter,
+            search: searchParams.get("q") ?? searchParams.get("search"),
+            cursor: searchParams.get("cursor"),
+            limit: searchParams.get("limit"),
         })
 
-        return NextResponse.json(quotes, { headers: noStoreHeaders })
+        return NextResponse.json(result, { headers: noStoreHeaders })
     } catch (error) {
         console.error("Error fetching quotes:", error)
         return NextResponse.json({ error: "Error al obtener cotizaciones" }, { status: 500 })

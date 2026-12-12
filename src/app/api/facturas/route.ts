@@ -6,51 +6,39 @@ import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { nextInvoiceNumber } from "@/lib/numbering"
+import { invoiceSelect, listInvoices } from "@/lib/data/invoices"
+import type { InvoiceStatus } from "@prisma/client"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
 }
 
-const invoiceSelect = {
-    id: true,
-    dealId: true,
-    quoteId: true,
-    invoiceNumber: true,
-    status: true,
-    items: true,
-    subtotal: true,
-    tax: true,
-    taxRate: true,
-    total: true,
-    dueDate: true,
-    paidAt: true,
-    notes: true,
-    createdAt: true,
-    updatedAt: true,
-    deal: {
-        select: {
-            id: true,
-            title: true,
-            client: { select: { name: true, type: true } },
-        },
-    },
-}
-
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
         const session = await auth()
         if (!session?.user?.id) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const invoices = await prisma.invoice.findMany({
-            where: { userId: session.user.id },
-            select: invoiceSelect,
-            orderBy: { createdAt: "desc" },
+        const { searchParams } = new URL(request.url)
+        const statusParam = searchParams.get("status")
+        const validStatuses: InvoiceStatus[] = ["PENDIENTE", "PAGADA", "VENCIDA", "CANCELADA"]
+        const statusFilter =
+            statusParam && validStatuses.includes(statusParam as InvoiceStatus)
+                ? (statusParam as InvoiceStatus)
+                : null
+
+        const result = await listInvoices({
+            userId: session.user.id,
+            dealId: searchParams.get("dealId"),
+            status: statusFilter,
+            search: searchParams.get("q") ?? searchParams.get("search"),
+            cursor: searchParams.get("cursor"),
+            limit: searchParams.get("limit"),
         })
 
-        return NextResponse.json(invoices, { headers: noStoreHeaders })
+        return NextResponse.json(result, { headers: noStoreHeaders })
     } catch (error) {
         console.error("invoices_fetch_failed", error)
         return NextResponse.json({ error: "Error al obtener facturas" }, { status: 500 })
