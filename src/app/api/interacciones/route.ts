@@ -4,39 +4,31 @@ import { prisma } from "@/lib/prisma"
 import { interactionSchema } from "@/lib/validations/interaction"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
+import { interactionSelect, listInteractions } from "@/lib/data/interactions"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
 }
 
-const interactionSelect = {
-    id: true,
-    type: true,
-    subject: true,
-    notes: true,
-    clientId: true,
-    dealId: true,
-    interactionDate: true,
-    createdAt: true,
-    client: { select: { id: true, name: true, type: true } },
-    deal: { select: { id: true, title: true } },
-}
-
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
         const session = await auth()
         if (!session?.user?.id) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const interactions = await prisma.interaction.findMany({
-            where: { userId: session.user.id },
-            select: interactionSelect,
-            orderBy: { interactionDate: "desc" },
+        const { searchParams } = new URL(request.url)
+        const result = await listInteractions({
+            userId: session.user.id,
+            clientId: searchParams.get("clientId"),
+            dealId: searchParams.get("dealId"),
+            search: searchParams.get("q") ?? searchParams.get("search"),
+            cursor: searchParams.get("cursor"),
+            limit: searchParams.get("limit"),
         })
 
-        return NextResponse.json(interactions, { headers: noStoreHeaders })
+        return NextResponse.json(result, { headers: noStoreHeaders })
     } catch (error) {
         console.error("interactions_fetch_failed", error)
         return NextResponse.json({ error: "Error al obtener interacciones" }, { status: 500 })

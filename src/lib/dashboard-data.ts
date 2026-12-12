@@ -7,8 +7,8 @@ export async function getRecentInteractions(userId: string, limit = 5) {
         orderBy: { interactionDate: "desc" },
         take: limit,
         include: {
-            client: { select: { name: true, type: true } },
-            deal: { select: { title: true } },
+            client: { select: { id: true, name: true, type: true } },
+            deal: { select: { id: true, title: true } },
         },
     })
     return interactions
@@ -23,7 +23,7 @@ export async function getPendingReminders(userId: string, limit = 5) {
         orderBy: { dueDate: "asc" },
         take: limit,
         include: {
-            deal: { select: { title: true } },
+            deal: { select: { id: true, title: true } },
         },
     })
     return reminders

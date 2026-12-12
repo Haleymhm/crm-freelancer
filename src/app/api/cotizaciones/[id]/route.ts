@@ -3,7 +3,11 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { updateQuoteSchema } from "@/lib/validations/quote"
 import { isSameOrigin } from "@/lib/http/same-origin"
-import type { DealStage } from "@prisma/client"
+import {
+    isAllowedQuoteTransition,
+    QUOTE_STATUSES,
+    syncDealStageForQuote,
+} from "@/lib/quotes/transitions"
 
 type QuoteItem = {
     description: string
@@ -25,6 +29,7 @@ const quoteSelect = {
     items: true,
     subtotal: true,
     tax: true,
+    taxRate: true,
     total: true,
     validUntil: true,
     notes: true,
@@ -40,15 +45,7 @@ const quoteSelect = {
     },
 }
 
-const validStatuses = ["BORRADOR", "ENVIADA", "ACEPTADA", "RECHAZADA"] as const
-type QuoteStatus = (typeof validStatuses)[number]
-
-const allowedTransitions: Record<QuoteStatus, readonly QuoteStatus[]> = {
-    BORRADOR: ["ENVIADA", "RECHAZADA"],
-    ENVIADA: ["ACEPTADA", "RECHAZADA"],
-    ACEPTADA: [],
-    RECHAZADA: [],
-}
+type QuoteStatus = (typeof QUOTE_STATUSES)[number]
 
 /**
  * Calcula los totales de la cotización en el servidor.
@@ -77,7 +74,7 @@ export async function GET(
         const { id } = await params
 
         const quote = await prisma.quote.findFirst({
-            where: { id, deal: { userId: session.user.id } },
+            where: { id, userId: session.user.id },
             select: quoteSelect,
         })
 
@@ -110,7 +107,7 @@ export async function PUT(
         const { id } = await params
 
         const existing = await prisma.quote.findFirst({
-            where: { id, deal: { userId: session.user.id } },
+            where: { id, userId: session.user.id },
         })
 
         if (!existing) {
@@ -153,6 +150,7 @@ export async function PUT(
                 items: processedItems,
                 subtotal,
                 tax,
+                taxRate: rateToUse,
                 total,
                 ...(validUntil !== undefined && {
                     validUntil: validUntil ? new Date(`${validUntil}T12:00:00Z`) : null,
@@ -190,40 +188,33 @@ export async function PATCH(
         const body = (await request.json().catch(() => null)) as { status?: string } | null
         const status = body?.status
 
-        if (!status || !validStatuses.includes(status as QuoteStatus)) {
+        if (!status || !QUOTE_STATUSES.includes(status as QuoteStatus)) {
             return NextResponse.json({ error: "Estado inválido" }, { status: 400 })
         }
 
         const nextStatus = status as QuoteStatus
 
         const existing = await prisma.quote.findFirst({
-            where: { id, deal: { userId: session.user.id } },
-            select: { id: true, dealId: true, status: true },
+            where: { id, userId: session.user.id },
+            select: { id: true, dealId: true, status: true, deal: { select: { stage: true } } },
         })
 
         if (!existing) {
             return NextResponse.json({ error: "Cotización no encontrada" }, { status: 404 })
         }
 
-        if (!allowedTransitions[existing.status as QuoteStatus].includes(nextStatus)) {
+        if (!isAllowedQuoteTransition(existing.status, nextStatus)) {
             return NextResponse.json(
                 { error: "Transición de estado no permitida" },
                 { status: 409 }
             )
         }
 
-        /**
-         * Mapa de sincronización: estado de cotización → etapa del deal.
-         * ENVIADA   → el deal pasa a "Propuesta Enviada"
-         * ACEPTADA  → el deal pasa a "Cerrado Ganado" (con fecha de cierre)
-         */
-        const dealStageMap: Partial<Record<QuoteStatus, { stage: DealStage; closedAt?: Date }>> = {
-            ENVIADA: { stage: "PROPUESTA_ENVIADA" as DealStage },
-            ACEPTADA: { stage: "CERRADO_GANADO" as DealStage, closedAt: new Date() },
-        }
+        // La etapa del deal solo avanza o se cierra; nunca retrocede ni pisa
+        // una etapa terminal (ver src/lib/quotes/transitions.ts).
+        const dealUpdate = syncDealStageForQuote(nextStatus, existing.deal.stage)
 
         // Actualización atómica: cotización + deal en una sola transacción
-        const dealUpdate = dealStageMap[nextStatus] ?? null
         const [updatedQuote] = await prisma.$transaction([
             prisma.quote.update({
                 where: { id },
@@ -237,10 +228,7 @@ export async function PATCH(
                 ? [
                     prisma.deal.update({
                         where: { id: existing.dealId },
-                        data: {
-                            stage: dealUpdate.stage,
-                            ...(dealUpdate.closedAt && { closedAt: dealUpdate.closedAt }),
-                        },
+                        data: { stage: dealUpdate.stage, closedAt: dealUpdate.closedAt },
                     }),
                 ]
                 : []),
@@ -271,7 +259,7 @@ export async function DELETE(
         const { id } = await params
 
         const existing = await prisma.quote.findFirst({
-            where: { id, deal: { userId: session.user.id } },
+            where: { id, userId: session.user.id },
             select: { id: true, status: true },
         })
 

@@ -927,25 +927,49 @@ No se importan desde ninguna página.
 
 ### Fase 0 — Bloqueantes (prioridad máxima)
 
-- [ ] Corregir numeración multi-tenant de cotizaciones y facturas (R-01).
-- [ ] Corregir doble impuesto al facturar desde cotización (R-02).
-- [ ] Añadir columna `NEGOCIACION` al Kanban (R-03).
-- [ ] Generar migración inicial de Prisma (R-04).
-- [ ] Corregir transiciones de estado de cotización (R-05).
-- [ ] Añadir advertencia/soft delete al borrar deals con documentos (R-06).
-- [ ] Arreglar CI (`next start`), ramas y `packageManager` (R-35, R-36, R-38).
-- [ ] Quitar `tsconfig.tsbuildinfo` del índice (R-40).
-- [ ] Arreglar script de seed y hacerlo idempotente (R-12, R-41).
+> **Estado:** completada (11-dic-2026). Implementación en la rama `develop`.
+
+- [x] Corregir numeración multi-tenant de cotizaciones y facturas (R-01).
+- [x] Corregir doble impuesto al facturar desde cotización (R-02).
+- [x] Añadir columna `NEGOCIACION` al Kanban (R-03).
+- [x] Generar migración inicial de Prisma (R-04).
+- [x] Corregir transiciones de estado de cotización (R-05).
+- [x] Añadir advertencia/soft delete al borrar deals con documentos (R-06).
+- [x] Arreglar CI (`next start`), ramas y `packageManager` (R-35, R-36, R-38).
+- [x] Quitar `tsconfig.tsbuildinfo` del índice (R-40).
+- [x] Arreglar script de seed y hacerlo idempotente (R-12, R-41).
+
+**Notas de implementación:**
+
+- Numeración: nueva tabla `document_sequences` (usuario + tipo + año) con incremento atómico; `userId` y `@@unique([userId, quoteNumber])` / `@@unique([userId, invoiceNumber])` en `Quote`/`Invoice`. Soporta más de 999 documentos.
+- Impuesto: `taxRate` persistido en `Quote` e `Invoice`; al facturar desde una cotización se usa la tasa de la cotización y el formulario copia los ítems, no el total.
+- Transiciones: centralizadas en `src/lib/quotes/transitions.ts`; no retroceden etapas ni pisan deals cerrados.
+- Borrado: `GET /api/deals` devuelve `_count` de cotizaciones/facturas y el diálogo exige confirmación explícita cuando existen documentos.
+- Migración inicial en `prisma/migrations/20261211000000_init`. Si la base ya existía sin historial, ejecutar `prisma migrate resolve --applied 20261211000000_init` antes de `migrate deploy`.
+- Seed: `pnpm run seed` (tsx), IDs fijos y `upsert`, limpieza limitada al usuario del seed.
+- Pendiente de verificación con base de datos real: `migrate deploy` y `pnpm run seed` (el entorno de desarrollo no tenía acceso a PostgreSQL).
 
 ### Fase 1 — Producto y arquitectura
 
-- [ ] Vista de detalle de deal con interacciones y recordatorios (R-14, R-17).
-- [ ] Server Components/Server Actions para lecturas (R-13).
-- [ ] Paginación y búsqueda en servidor (R-09).
-- [ ] `loading.tsx`, `error.tsx`, empty states y skeletons (R-13, R-34).
-- [ ] Reemplazar `confirm`/`alert` y mejorar accesibilidad (R-27, R-28, R-29).
-- [ ] Sidebar responsive (R-30).
-- [ ] Migrar el Kanban a dnd-kit con optimistic UI (R-31).
+> **Estado:** completada (12-dic-2026). Implementación en la rama `develop`.
+
+- [x] Vista de detalle de deal con interacciones y recordatorios (R-14, R-17).
+- [x] Server Components/Server Actions para lecturas (R-13).
+- [x] Paginación y búsqueda en servidor (R-09).
+- [x] `loading.tsx`, `error.tsx`, empty states y skeletons (R-13, R-34).
+- [x] Reemplazar `confirm`/`alert` y mejorar accesibilidad (R-27, R-28, R-29).
+- [x] Sidebar responsive (R-30).
+- [x] Migrar el Kanban a dnd-kit con optimistic UI (R-31).
+
+**Notas de implementación:**
+
+- Capa de datos y DTOs compartidos en `src/types/crm.ts` y `src/lib/data/` (`clients`, `deals`, `quotes`, `invoices`, `interactions`, `reminders`) con serialización consistente de `Decimal` y `Date`, paginación por cursor (`limit`/`cursor`) y búsqueda/filtros en servidor.
+- `/clientes`, `/pipeline`, `/cotizaciones`, `/facturas` y `/reportes` migrados a Server Components; el pipeline solo carga el resumen de la última cotización (sin `items`) y obtiene el detalle bajo demanda.
+- Nuevas vistas `/pipeline/[id]` (con pestañas de información, interacciones, recordatorios, cotizaciones y facturas) y `/clientes/[id]` (vista 360° con deals, interacciones, cotizaciones y facturas), más campos `description` y `expectedCloseDate` en el formulario de deal.
+- Kanban migrado a `@dnd-kit/core` (`PointerSensor`, `TouchSensor`, `KeyboardSensor`, `DragOverlay`), menú accesible "Mover a etapa" y actualización optimista con rollback y toast de error.
+- Reemplazados todos los `confirm()`/`alert()` por `ConfirmDialog` (`AlertDialog` semantics) y `ToastProvider` (`@radix-ui/react-toast` con `aria-live`), más `aria-label` descriptivos y manejo de errores en formularios.
+- Sidebar responsive con drawer móvil, colapso en desktop y ruta activa con `startsWith`; agregados `loading.tsx`, `error.tsx`, `not-found.tsx`, `Skeleton` y `EmptyState`.
+- Verificación ejecutada tras los cambios: `tsc --noEmit`, `pnpm run lint` (0 errores) y `pnpm run build` correctos.
 
 ### Fase 2 — Negocio
 

@@ -1,7 +1,7 @@
+import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import { formatDateTime } from "@/lib/utils"
-import { Bell, Clock, CheckCircle } from "lucide-react"
+import { Bell, Clock } from "lucide-react"
 
 interface Reminder {
     id: string
@@ -9,6 +9,7 @@ interface Reminder {
     dueDate: string | Date
     completed: boolean
     deal: {
+        id?: string
         title: string
     }
 }
@@ -48,17 +49,26 @@ export function PendingReminders({ reminders }: PendingRemindersProps) {
                                 className="flex items-start gap-3 p-3 rounded-lg border bg-card"
                             >
                                 {isOverdue ? (
-                                    <Bell className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
+                                    <Bell aria-hidden="true" className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
                                 ) : (
-                                    <Clock className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+                                    <Clock aria-hidden="true" className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
                                 )}
                                 <div className="flex-1 min-w-0">
                                     <p className={`text-sm ${isOverdue ? "text-red-600 font-medium" : ""}`}>
                                         {reminder.message}
                                     </p>
-                                    <p className="text-xs text-muted-foreground mt-0.5">
-                                        {reminder.deal.title}
-                                    </p>
+                                    {reminder.deal.id ? (
+                                        <Link
+                                            href={`/pipeline/${reminder.deal.id}`}
+                                            className="text-xs text-primary hover:underline mt-0.5 inline-block"
+                                        >
+                                            {reminder.deal.title}
+                                        </Link>
+                                    ) : (
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {reminder.deal.title}
+                                        </p>
+                                    )}
                                     <p className="text-xs text-muted-foreground">
                                         {formatDateTime(reminder.dueDate)}
                                     </p>

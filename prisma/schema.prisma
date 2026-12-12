@@ -19,10 +19,13 @@ model User {
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
 
-    clients      Client[]
-    deals        Deal[]
-    interactions Interaction[]
-    reminders    Reminder[]
+    clients           Client[]
+    deals             Deal[]
+    interactions      Interaction[]
+    reminders         Reminder[]
+    quotes            Quote[]
+    invoices          Invoice[]
+    documentSequences DocumentSequence[]
 
     @@map("users")
 }
@@ -52,6 +55,7 @@ model Client {
     deals        Deal[]
     interactions Interaction[]
 
+    @@index([userId, createdAt])
     @@map("clients")
 }
 
@@ -76,6 +80,9 @@ model Deal {
     reminders    Reminder[]
     interactions Interaction[]
 
+    @@index([userId, stage])
+    @@index([userId, createdAt])
+    @@index([clientId])
     @@map("deals")
 }
 
@@ -91,11 +98,13 @@ enum DealStage {
 // Cotizaciones/Propuestas
 model Quote {
     id          String      @id @default(uuid())
+    userId      String
     dealId      String
-    quoteNumber String      @unique
+    quoteNumber String
     items       Json // Array de { description, quantity, unitPrice, total }
     subtotal    Decimal     @db.Decimal(10, 2)
     tax         Decimal     @db.Decimal(10, 2)
+    taxRate     Decimal     @default(16) @db.Decimal(5, 2)
     total       Decimal     @db.Decimal(10, 2)
     status      QuoteStatus @default(BORRADOR)
     validUntil  DateTime?
@@ -104,9 +113,14 @@ model Quote {
     createdAt   DateTime    @default(now())
     updatedAt   DateTime    @updatedAt
 
+    user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
     deal     Deal      @relation(fields: [dealId], references: [id], onDelete: Cascade)
     invoices Invoice[]
 
+    @@unique([userId, quoteNumber])
+    @@index([dealId])
+    @@index([status])
+    @@index([userId, createdAt])
     @@map("quotes")
 }
 
@@ -120,12 +134,14 @@ enum QuoteStatus {
 // Facturas
 model Invoice {
     id            String        @id @default(uuid())
+    userId        String
     dealId        String
     quoteId       String?
-    invoiceNumber String        @unique
+    invoiceNumber String
     items         Json // Array de { description, quantity, unitPrice, total }
     subtotal      Decimal       @db.Decimal(10, 2)
     tax           Decimal       @db.Decimal(10, 2)
+    taxRate       Decimal       @default(16) @db.Decimal(5, 2)
     total         Decimal       @db.Decimal(10, 2)
     status        InvoiceStatus @default(PENDIENTE)
     dueDate       DateTime
@@ -134,9 +150,14 @@ model Invoice {
     createdAt     DateTime      @default(now())
     updatedAt     DateTime      @updatedAt
 
+    user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
     deal  Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
     quote Quote? @relation(fields: [quoteId], references: [id], onDelete: SetNull)
 
+    @@unique([userId, invoiceNumber])
+    @@index([dealId])
+    @@index([status, dueDate])
+    @@index([userId, createdAt])
     @@map("invoices")
 }
 
@@ -163,6 +184,9 @@ model Interaction {
     client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
     deal   Deal?   @relation(fields: [dealId], references: [id], onDelete: SetNull)
 
+    @@index([userId, interactionDate])
+    @@index([dealId])
+    @@index([clientId])
     @@map("interactions")
 }
 
@@ -189,5 +213,28 @@ model Reminder {
     user User @relation(fields: [userId], references: [id], onDelete: Cascade)
     deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
+    @@index([userId, completed, dueDate])
+    @@index([dealId])
     @@map("reminders")
+}
+
+// Secuencias atómicas por usuario, tipo de documento y año.
+// Evita colisiones de numeración entre usuarios y al superar 999 documentos.
+model DocumentSequence {
+    id        String       @id @default(uuid())
+    userId    String
+    type      DocumentType
+    year      Int
+    value     Int          @default(0)
+    updatedAt DateTime     @updatedAt
+
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([userId, type, year])
+    @@map("document_sequences")
+}
+
+enum DocumentType {
+    QUOTE
+    INVOICE
 }

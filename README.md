@@ -80,11 +80,13 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 
 4. **Ejecutar el seed (opcional, solo desarrollo):**
 
-   El seed está bloqueado en producción (`NODE_ENV=production`) salvo que se defina `ALLOW_SEED=true`, y exige `SEED_PASSWORD` de al menos 16 caracteres:
+   El seed está bloqueado en producción (`NODE_ENV=production`) salvo que se defina `ALLOW_SEED=true`, y exige `SEED_PASSWORD` de al menos 16 caracteres. Es idempotente: usa IDs fijos y `upsert`, así que se puede ejecutar varias veces sin duplicar datos.
 
    ```bash
-   SEED_EMAIL="dev@example.invalid" SEED_PASSWORD="tu-password-seguro-de-16-chars" node --env-file=.env prisma/seed.ts
+   SEED_EMAIL="dev@example.invalid" SEED_PASSWORD="tu-password-seguro-de-16-chars" pnpm run seed
    ```
+
+   > Si ya tienes una base de datos creada sin historial de migraciones, marca la migración inicial como aplicada antes de seguir: `pnpm exec prisma migrate resolve --applied 20261211000000_init`.
 
 5. **Iniciar el servidor de desarrollo:**
 
@@ -101,7 +103,22 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - `pnpm run start`: Inicia el servidor de producción.
 - `pnpm run lint`: Ejecuta ESLint.
 - `pnpm exec tsc --noEmit`: Verifica tipos con TypeScript.
+- `pnpm run seed`: Carga datos de ejemplo (idempotente, solo desarrollo).
 - `pnpm run postinstall`: Ejecuta `prisma generate`.
+
+## 🗄️ Migraciones de base de datos
+
+El historial vive en `prisma/migrations/`. No edites la base a mano: cambia `prisma/schema.prisma` y genera la migración.
+
+```bash
+# Desarrollo: crea y aplica la migración, y regenera el cliente
+pnpm exec prisma migrate dev --name descripcion_del_cambio
+
+# Producción / CI: aplica las migraciones pendientes
+pnpm exec prisma migrate deploy
+```
+
+Para revisar el estado: `pnpm exec prisma migrate status`. Si la base ya existía antes de tener migraciones, marca la inicial como aplicada con `prisma migrate resolve --applied 20261211000000_init`.
 
 ## 🤝 Reglas de Contribución y Codificación
 

@@ -3,26 +3,12 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { clientSchema } from "@/lib/validations/client"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { clientSelect, listClients } from "@/lib/data/clients"
 import type { ClientType } from "@prisma/client"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
-}
-
-const clientSelect = {
-    id: true,
-    type: true,
-    name: true,
-    taxId: true,
-    email: true,
-    phone: true,
-    contactName: true,
-    website: true,
-    address: true,
-    notes: true,
-    createdAt: true,
-    updatedAt: true,
 }
 
 export async function GET(request: NextRequest) {
@@ -40,16 +26,15 @@ export async function GET(request: NextRequest) {
                 ? (typeParam as ClientType)
                 : undefined
 
-        const clients = await prisma.client.findMany({
-            where: {
-                userId: session.user.id,
-                ...(typeFilter && { type: typeFilter }),
-            },
-            select: clientSelect,
-            orderBy: { createdAt: "desc" },
+        const result = await listClients({
+            userId: session.user.id,
+            search: searchParams.get("q") ?? searchParams.get("search"),
+            type: typeFilter,
+            cursor: searchParams.get("cursor"),
+            limit: searchParams.get("limit"),
         })
 
-        return NextResponse.json(clients, { headers: noStoreHeaders })
+        return NextResponse.json(result, { headers: noStoreHeaders })
     } catch (error) {
         console.error("Error fetching clients:", error)
         return NextResponse.json({ error: "Error al obtener clientes" }, { status: 500 })

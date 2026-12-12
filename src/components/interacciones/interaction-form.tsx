@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useCallback } from "react"
 import { useForm, Controller } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Button } from "@/components/ui/button"
@@ -22,6 +22,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select"
+import { useToast } from "@/components/ui/toast"
 import { interactionSchema, InteractionFormData } from "@/lib/validations/interaction"
 
 const INTERACTION_TYPES = [
@@ -32,13 +33,13 @@ const INTERACTION_TYPES = [
     { value: "WHATSAPP", label: "WhatsApp" },
 ]
 
-interface Client {
+interface ClientOption {
     id: string
     name: string
     type: "PERSONA" | "EMPRESA"
 }
 
-interface Deal {
+interface DealOption {
     id: string
     title: string
 }
@@ -48,13 +49,25 @@ interface InteractionFormProps {
     onOpenChange: (open: boolean) => void
     preselectedClientId?: string
     preselectedDealId?: string
+    clients?: ClientOption[]
+    deals?: DealOption[]
     onSuccess: () => void
 }
 
-export function InteractionForm({ open, onOpenChange, preselectedClientId, preselectedDealId, onSuccess }: InteractionFormProps) {
+export function InteractionForm({
+    open,
+    onOpenChange,
+    preselectedClientId,
+    preselectedDealId,
+    clients: initialClients,
+    deals: initialDeals,
+    onSuccess,
+}: InteractionFormProps) {
     const [loading, setLoading] = useState(false)
-    const [clients, setClients] = useState<Client[]>([])
-    const [deals, setDeals] = useState<Deal[]>([])
+    const [submitError, setSubmitError] = useState<string | null>(null)
+    const [clients, setClients] = useState<ClientOption[]>(initialClients ?? [])
+    const [deals, setDeals] = useState<DealOption[]>(initialDeals ?? [])
+    const { toast } = useToast()
 
     const {
         register,
@@ -74,21 +87,44 @@ export function InteractionForm({ open, onOpenChange, preselectedClientId, prese
         },
     })
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         try {
-            const [clientsRes, dealsRes] = await Promise.all([
-                fetch("/api/clientes"),
-                fetch("/api/deals"),
-            ])
-            if (clientsRes.ok) setClients(await clientsRes.json())
-            if (dealsRes.ok) setDeals(await dealsRes.json())
-        } catch (error) {
-            console.error("Error fetching data:", error)
-        }
-    }
+            const requests: Promise<void>[] = []
+            if (!initialClients) {
+                requests.push(
+                    fetch("/api/clientes?limit=100").then(async (res) => {
+                        if (res.ok) {
+                            const data = await res.json()
+                            setClients(Array.isArray(data) ? data : (data.items ?? []))
+                        }
+                    })
+                )
+            } else {
+                setClients(initialClients)
+            }
 
-    const handleOpenChange = (open: boolean) => {
-        if (open) {
+            if (!initialDeals) {
+                requests.push(
+                    fetch("/api/deals?limit=100").then(async (res) => {
+                        if (res.ok) {
+                            const data = await res.json()
+                            setDeals(Array.isArray(data) ? data : (data.items ?? []))
+                        }
+                    })
+                )
+            } else {
+                setDeals(initialDeals)
+            }
+
+            await Promise.all(requests)
+        } catch (error) {
+            console.error("Error fetching interaction form options:", error)
+        }
+    }, [initialClients, initialDeals])
+
+    const handleOpenChange = (nextOpen: boolean) => {
+        if (nextOpen) {
+            setSubmitError(null)
             fetchData()
             reset({
                 type: "NOTA",
@@ -99,11 +135,12 @@ export function InteractionForm({ open, onOpenChange, preselectedClientId, prese
                 interactionDate: "",
             })
         }
-        onOpenChange(open)
+        onOpenChange(nextOpen)
     }
 
     const onSubmit = async (data: InteractionFormData) => {
         setLoading(true)
+        setSubmitError(null)
         try {
             const response = await fetch("/api/interacciones", {
                 method: "POST",
@@ -112,18 +149,30 @@ export function InteractionForm({ open, onOpenChange, preselectedClientId, prese
                     type: data.type,
                     subject: data.subject || null,
                     notes: data.notes || null,
-                    clientId: data.clientId === "none" || data.clientId === "" ? null : data.clientId,
-                    dealId: data.dealId === "none" || data.dealId === "" ? null : data.dealId,
+                    clientId:
+                        data.clientId === "none" || data.clientId === ""
+                            ? null
+                            : data.clientId,
+                    dealId:
+                        data.dealId === "none" || data.dealId === "" ? null : data.dealId,
                     interactionDate: data.interactionDate || undefined,
                 }),
             })
 
             if (response.ok) {
+                toast({
+                    title: "Interacción registrada",
+                    variant: "success",
+                })
                 onSuccess()
                 onOpenChange(false)
+            } else {
+                const err = await response.json().catch(() => null)
+                setSubmitError(err?.error || "No se pudo guardar la interacción")
             }
         } catch (error) {
             console.error("Error saving interaction:", error)
+            setSubmitError("Error de conexión al guardar la interacción")
         } finally {
             setLoading(false)
         }
@@ -131,23 +180,23 @@ export function InteractionForm({ open, onOpenChange, preselectedClientId, prese
 
     return (
         <Dialog open={open} onOpenChange={handleOpenChange}>
-            <DialogContent className="sm:max-w-lg">
+            <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Registrar Interacción</DialogTitle>
                     <DialogDescription>
-                        Registra una nueva interacción con el cliente
+                        Registra una nueva interacción con el cliente o seguimiento
                     </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleSubmit(onSubmit)}>
                     <div className="grid gap-4 py-4">
                         <div className="space-y-2">
-                            <Label htmlFor="type">Tipo *</Label>
+                            <Label htmlFor="interaction-type">Tipo *</Label>
                             <Controller
                                 name="type"
                                 control={control}
                                 render={({ field }) => (
                                     <Select value={field.value} onValueChange={field.onChange}>
-                                        <SelectTrigger>
+                                        <SelectTrigger id="interaction-type">
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -163,28 +212,47 @@ export function InteractionForm({ open, onOpenChange, preselectedClientId, prese
                         </div>
 
                         <div className="space-y-2">
-                            <Label htmlFor="subject">Asunto</Label>
-                            <Input id="subject" {...register("subject")} />
+                            <Label htmlFor="interaction-subject">Asunto</Label>
+                            <Input id="interaction-subject" {...register("subject")} />
+                            {errors.subject && (
+                                <span className="text-sm text-red-500">{errors.subject.message}</span>
+                            )}
                         </div>
 
                         <div className="space-y-2">
-                            <Label htmlFor="notes">Notas</Label>
-                            <Textarea id="notes" rows={3} {...register("notes")} />
+                            <Label htmlFor="interaction-notes">Notas</Label>
+                            <Textarea id="interaction-notes" rows={3} {...register("notes")} />
+                            {errors.notes && (
+                                <span className="text-sm text-red-500">{errors.notes.message}</span>
+                            )}
                         </div>
 
                         <div className="space-y-2">
                             <Label htmlFor="interactionDate">Fecha</Label>
-                            <Input id="interactionDate" type="datetime-local" {...register("interactionDate")} />
+                            <Input
+                                id="interactionDate"
+                                type="datetime-local"
+                                {...register("interactionDate")}
+                            />
+                            {errors.interactionDate && (
+                                <span className="text-sm text-red-500">
+                                    {errors.interactionDate.message}
+                                </span>
+                            )}
                         </div>
 
                         <div className="space-y-2">
-                            <Label htmlFor="clientId">Cliente</Label>
+                            <Label htmlFor="interaction-clientId">Cliente</Label>
                             <Controller
                                 name="clientId"
                                 control={control}
                                 render={({ field }) => (
-                                    <Select value={field.value ?? "none"} onValueChange={field.onChange}>
-                                        <SelectTrigger>
+                                    <Select
+                                        value={field.value ?? "none"}
+                                        onValueChange={field.onChange}
+                                        disabled={!!preselectedClientId}
+                                    >
+                                        <SelectTrigger id="interaction-clientId">
                                             <SelectValue placeholder="Seleccionar cliente" />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -201,25 +269,37 @@ export function InteractionForm({ open, onOpenChange, preselectedClientId, prese
                         </div>
 
                         <div className="space-y-2">
-                            <Label htmlFor="dealId">Deal</Label>
+                            <Label htmlFor="interaction-dealId">Deal</Label>
                             <Controller
                                 name="dealId"
                                 control={control}
                                 render={({ field }) => (
-                                    <Select value={field.value ?? "none"} onValueChange={field.onChange}>
-                                        <SelectTrigger>
+                                    <Select
+                                        value={field.value ?? "none"}
+                                        onValueChange={field.onChange}
+                                        disabled={!!preselectedDealId}
+                                    >
+                                        <SelectTrigger id="interaction-dealId">
                                             <SelectValue placeholder="Seleccionar deal" />
                                         </SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="none">Sin deal</SelectItem>
                                             {deals.map((d) => (
-                                                <SelectItem key={d.id} value={d.id}>{d.title}</SelectItem>
+                                                <SelectItem key={d.id} value={d.id}>
+                                                    {d.title}
+                                                </SelectItem>
                                             ))}
                                         </SelectContent>
                                     </Select>
                                 )}
                             />
                         </div>
+
+                        {submitError && (
+                            <p role="alert" className="text-sm text-red-600">
+                                {submitError}
+                            </p>
+                        )}
                     </div>
                     <DialogFooter>
                         <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

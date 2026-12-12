@@ -1,56 +1,35 @@
 import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { createDealSchema } from "@/lib/validations/deal"
+import { createDealSchema, dealStageSchema } from "@/lib/validations/deal"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { listDeals } from "@/lib/data/deals"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
         const session = await auth()
         if (!session?.user?.id) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const deals = await prisma.deal.findMany({
-            where: { userId: session.user.id },
-            select: {
-                id: true,
-                title: true,
-                description: true,
-                value: true,
-                stage: true,
-                clientId: true,
-                expectedCloseDate: true,
-                closedAt: true,
-                createdAt: true,
-                updatedAt: true,
-                client: { select: { id: true, name: true, type: true } },
-                quotes: {
-                    select: {
-                        id: true,
-                        quoteNumber: true,
-                        status: true,
-                        items: true,
-                        subtotal: true,
-                        tax: true,
-                        total: true,
-                        validUntil: true,
-                        notes: true,
-                        sentAt: true,
-                        createdAt: true,
-                    },
-                    orderBy: { createdAt: "desc" },
-                },
-            },
-            orderBy: { createdAt: "desc" },
+        const { searchParams } = new URL(request.url)
+        const stageRaw = searchParams.get("stage")
+        const stageParsed = stageRaw ? dealStageSchema.safeParse(stageRaw) : null
+
+        const result = await listDeals({
+            userId: session.user.id,
+            search: searchParams.get("q") ?? searchParams.get("search"),
+            stage: stageParsed?.success ? stageParsed.data : undefined,
+            cursor: searchParams.get("cursor"),
+            limit: searchParams.get("limit"),
         })
 
-        return NextResponse.json(deals, { headers: noStoreHeaders })
+        return NextResponse.json(result, { headers: noStoreHeaders })
     } catch (error) {
         console.error("deals_fetch_failed", error)
         return NextResponse.json({ error: "Error al obtener deals" }, { status: 500 })

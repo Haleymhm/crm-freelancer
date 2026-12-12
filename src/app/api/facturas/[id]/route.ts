@@ -39,7 +39,7 @@ export async function GET(
 
         const { id } = await params
         const invoice = await prisma.invoice.findFirst({
-            where: { id, deal: { userId: session.user.id } },
+            where: { id, userId: session.user.id },
             select: {
                 id: true,
                 dealId: true,
@@ -49,6 +49,7 @@ export async function GET(
                 items: true,
                 subtotal: true,
                 tax: true,
+                taxRate: true,
                 total: true,
                 dueDate: true,
                 paidAt: true,
@@ -103,7 +104,7 @@ export async function PATCH(
         }
 
         const existing = await prisma.invoice.findFirst({
-            where: { id, deal: { userId: session.user.id } },
+            where: { id, userId: session.user.id },
             select: { id: true, status: true },
         })
 

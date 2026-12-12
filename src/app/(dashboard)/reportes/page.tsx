@@ -1,62 +1,43 @@
-"use client"
-
-import { useEffect, useState } from "react"
+import { redirect } from "next/navigation"
+import { auth } from "@/lib/auth"
+import {
+    getDealsByStage,
+    getDealsConversion,
+    getMonthlyRevenue,
+} from "@/lib/dashboard-data"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { RevenueChart } from "@/components/reportes/revenue-chart"
 import { ConversionChart } from "@/components/reportes/conversion-chart"
 import { DealsByStageChart } from "@/components/reportes/deals-by-stage-chart"
 
-interface RevenueData {
-    month: string
-    revenue: number
-}
-
-interface ConversionData {
-    won: number
-    lost: number
-    active: number
-}
-
-interface StageData {
-    stage: string
-    count: number
-    value: number
-}
-
-export default function ReportesPage() {
-    const [revenueData, setRevenueData] = useState<RevenueData[]>([])
-    const [conversionData, setConversionData] = useState<ConversionData | null>(null)
-    const [stageData, setStageData] = useState<StageData[]>([])
-    const [loading, setLoading] = useState(true)
-
-    useEffect(() => {
-        const fetchReports = async () => {
-            try {
-                const [revRes, convRes, stageRes] = await Promise.all([
-                    fetch("/api/reportes/revenue"),
-                    fetch("/api/reportes/conversion"),
-                    fetch("/api/reportes/stages"),
-                ])
-                if (revRes.ok) setRevenueData(await revRes.json())
-                if (convRes.ok) setConversionData(await convRes.json())
-                if (stageRes.ok) setStageData(await stageRes.json())
-            } catch (error) {
-                console.error("Error fetching reports:", error)
-            } finally {
-                setLoading(false)
-            }
-        }
-        fetchReports()
-    }, [])
-
-    if (loading) {
-        return <div className="text-center py-16 text-muted-foreground">Cargando reportes...</div>
+export default async function ReportesPage() {
+    const session = await auth()
+    if (!session?.user?.id) {
+        redirect("/login")
     }
+
+    const userId = session.user.id
+    const [revenueData, conversionData, rawStages] = await Promise.all([
+        getMonthlyRevenue(userId),
+        getDealsConversion(userId),
+        getDealsByStage(userId),
+    ])
+
+    const stageData = rawStages.map((item) => ({
+        stage: item.stage,
+        count: item._count.id,
+        value: Number(item._sum.value || 0),
+    }))
 
     return (
         <div className="space-y-6">
-            <h1 className="text-3xl font-bold">Reportes</h1>
-            
+            <div>
+                <h1 className="text-3xl font-bold">Reportes</h1>
+                <p className="text-muted-foreground mt-1">
+                    Análisis de ingresos, conversión y etapas del pipeline
+                </p>
+            </div>
+
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
                     <CardHeader>
@@ -66,13 +47,17 @@ export default function ReportesPage() {
                         <RevenueChart data={revenueData} />
                     </CardContent>
                 </Card>
-                
+
                 <Card>
                     <CardHeader>
                         <CardTitle>Tasa de Conversión</CardTitle>
                     </CardHeader>
                     <CardContent className="flex justify-center">
-                        {conversionData && <ConversionChart {...conversionData} />}
+                        <ConversionChart
+                            won={conversionData.won}
+                            lost={conversionData.lost}
+                            active={conversionData.active}
+                        />
                     </CardContent>
                 </Card>
 
@@ -81,7 +66,13 @@ export default function ReportesPage() {
                         <CardTitle>Distribución de Deals por Etapa</CardTitle>
                     </CardHeader>
                     <CardContent>
-                        <DealsByStageChart data={stageData} />
+                        {stageData.length === 0 ? (
+                            <p className="py-12 text-center text-sm text-muted-foreground">
+                                Aún no hay oportunidades registradas para mostrar por etapa.
+                            </p>
+                        ) : (
+                            <DealsByStageChart data={stageData} />
+                        )}
                     </CardContent>
                 </Card>
             </div>

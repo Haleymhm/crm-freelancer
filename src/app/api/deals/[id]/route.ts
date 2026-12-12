@@ -4,6 +4,35 @@ import { prisma } from "@/lib/prisma"
 import { Prisma } from "@prisma/client"
 import { updateDealSchema } from "@/lib/validations/deal"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { getDealDetail } from "@/lib/data/deals"
+
+const noStoreHeaders = {
+    "Cache-Control": "no-store, max-age=0",
+    Vary: "Cookie",
+}
+
+export async function GET(
+    _request: NextRequest,
+    { params }: { params: Promise<{ id: string }> }
+) {
+    try {
+        const session = await auth()
+        if (!session?.user?.id) {
+            return NextResponse.json({ error: "No autorizado" }, { status: 401 })
+        }
+
+        const { id } = await params
+        const deal = await getDealDetail(session.user.id, id)
+        if (!deal) {
+            return NextResponse.json({ error: "Deal no encontrado" }, { status: 404 })
+        }
+
+        return NextResponse.json(deal, { headers: noStoreHeaders })
+    } catch (error) {
+        console.error("deal_get_failed", error)
+        return NextResponse.json({ error: "Error al obtener el deal" }, { status: 500 })
+    }
+}
 
 export async function PATCH(
     request: NextRequest,
