@@ -927,15 +927,27 @@ No se importan desde ninguna página.
 
 ### Fase 0 — Bloqueantes (prioridad máxima)
 
-- [ ] Corregir numeración multi-tenant de cotizaciones y facturas (R-01).
-- [ ] Corregir doble impuesto al facturar desde cotización (R-02).
-- [ ] Añadir columna `NEGOCIACION` al Kanban (R-03).
-- [ ] Generar migración inicial de Prisma (R-04).
-- [ ] Corregir transiciones de estado de cotización (R-05).
-- [ ] Añadir advertencia/soft delete al borrar deals con documentos (R-06).
-- [ ] Arreglar CI (`next start`), ramas y `packageManager` (R-35, R-36, R-38).
-- [ ] Quitar `tsconfig.tsbuildinfo` del índice (R-40).
-- [ ] Arreglar script de seed y hacerlo idempotente (R-12, R-41).
+> **Estado:** completada (11-dic-2026). Implementación en la rama `develop`.
+
+- [x] Corregir numeración multi-tenant de cotizaciones y facturas (R-01).
+- [x] Corregir doble impuesto al facturar desde cotización (R-02).
+- [x] Añadir columna `NEGOCIACION` al Kanban (R-03).
+- [x] Generar migración inicial de Prisma (R-04).
+- [x] Corregir transiciones de estado de cotización (R-05).
+- [x] Añadir advertencia/soft delete al borrar deals con documentos (R-06).
+- [x] Arreglar CI (`next start`), ramas y `packageManager` (R-35, R-36, R-38).
+- [x] Quitar `tsconfig.tsbuildinfo` del índice (R-40).
+- [x] Arreglar script de seed y hacerlo idempotente (R-12, R-41).
+
+**Notas de implementación:**
+
+- Numeración: nueva tabla `document_sequences` (usuario + tipo + año) con incremento atómico; `userId` y `@@unique([userId, quoteNumber])` / `@@unique([userId, invoiceNumber])` en `Quote`/`Invoice`. Soporta más de 999 documentos.
+- Impuesto: `taxRate` persistido en `Quote` e `Invoice`; al facturar desde una cotización se usa la tasa de la cotización y el formulario copia los ítems, no el total.
+- Transiciones: centralizadas en `src/lib/quotes/transitions.ts`; no retroceden etapas ni pisan deals cerrados.
+- Borrado: `GET /api/deals` devuelve `_count` de cotizaciones/facturas y el diálogo exige confirmación explícita cuando existen documentos.
+- Migración inicial en `prisma/migrations/20261211000000_init`. Si la base ya existía sin historial, ejecutar `prisma migrate resolve --applied 20261211000000_init` antes de `migrate deploy`.
+- Seed: `pnpm run seed` (tsx), IDs fijos y `upsert`, limpieza limitada al usuario del seed.
+- Pendiente de verificación con base de datos real: `migrate deploy` y `pnpm run seed` (el entorno de desarrollo no tenía acceso a PostgreSQL).
 
 ### Fase 1 — Producto y arquitectura
 

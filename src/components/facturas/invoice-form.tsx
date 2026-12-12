@@ -30,9 +30,20 @@ interface Deal {
     title: string
 }
 
+interface QuoteItem {
+    description: string
+    quantity: number | string
+    unitPrice: number | string
+    total?: number | string
+}
+
 interface Quote {
     id: string
     quoteNumber: string
+    items: QuoteItem[]
+    subtotal: number | string
+    tax: number | string
+    taxRate: number | string
     total: number | string
 }
 
@@ -140,14 +151,27 @@ export function InvoiceForm({ open, onOpenChange, preselectedDealId, onSuccess }
     const handleQuoteSelect = (quoteId: string) => {
         setValue("quoteId", quoteId || "")
         const selectedQuote = quotes.find(q => q.id === quoteId)
-        if (selectedQuote) {
-            setValue("items", [{
+        if (!selectedQuote) return
+
+        // Copiar los ítems y la tasa de la cotización tal cual. El total de la
+        // cotización ya incluye impuesto, así que no debe usarse como precio
+        // unitario (eso duplicaría el impuesto al facturar).
+        const quoteItems = Array.isArray(selectedQuote.items) && selectedQuote.items.length > 0
+            ? selectedQuote.items.map((item) => ({
+                description: item.description,
+                quantity: Number(item.quantity),
+                unitPrice: Number(item.unitPrice),
+                total: (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
+            }))
+            : [{
                 description: `Cotización ${selectedQuote.quoteNumber}`,
                 quantity: 1,
-                unitPrice: Number(selectedQuote.total),
-                total: Number(selectedQuote.total),
-            }])
-        }
+                unitPrice: Number(selectedQuote.subtotal),
+                total: Number(selectedQuote.subtotal),
+            }]
+
+        setValue("items", quoteItems)
+        setValue("taxRate", Number(selectedQuote.taxRate ?? 16))
     }
 
     const onSubmit = async (data: CreateInvoiceData) => {

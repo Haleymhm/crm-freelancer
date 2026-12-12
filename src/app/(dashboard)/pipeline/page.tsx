@@ -13,6 +13,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog"
+import type { DealStage } from "@prisma/client"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -46,10 +47,11 @@ interface Quote {
     }
 }
 
-const STAGES = [
+const STAGES: { value: DealStage; label: string; color: string }[] = [
     { value: "PROSPECTO", label: "Prospección", color: "bg-yellow-500" },
     { value: "CONTACTADO", label: "Contactado", color: "bg-blue-500" },
     { value: "PROPUESTA_ENVIADA", label: "Propuesta Enviada", color: "bg-purple-500" },
+    { value: "NEGOCIACION", label: "Negociación", color: "bg-orange-500" },
     { value: "CERRADO_GANADO", label: "Cerrado Ganado", color: "bg-green-500" },
     { value: "CERRADO_PERDIDO", label: "Cerrado Perdido", color: "bg-red-500" },
 ]
@@ -59,10 +61,11 @@ interface Deal {
     title: string
     description?: string
     value: number
-    stage: string
+    stage: DealStage
     clientId?: string | null
     client?: { id: string; name: string; type?: string } | null
     quotes?: Quote[]
+    _count?: { quotes: number; invoices: number }
 }
 
 interface ClientOption {
@@ -79,6 +82,9 @@ export default function PipelinePage() {
     const [selectedQuote, setSelectedQuote] = useState<Quote | null>(null)
     const [detailOpen, setDetailOpen] = useState(false)
     const [clients, setClients] = useState<ClientOption[]>([])
+    const [dealToDelete, setDealToDelete] = useState<Deal | null>(null)
+    const [deleteOpen, setDeleteOpen] = useState(false)
+    const [deleteConfirmed, setDeleteConfirmed] = useState(false)
     const [formData, setFormData] = useState({
         title: "",
         description: "",
@@ -109,7 +115,7 @@ export default function PipelinePage() {
         e.dataTransfer.setData("dealId", dealId)
     }
 
-    const handleDrop = async (e: React.DragEvent, newStage: string) => {
+    const handleDrop = async (e: React.DragEvent, newStage: DealStage) => {
         e.preventDefault()
         const dealId = e.dataTransfer.getData("dealId")
 
@@ -188,11 +194,25 @@ export default function PipelinePage() {
         }
     }
 
-    const handleDelete = async (id: string) => {
-        if (!confirm("¿Eliminar esta oportunidad?")) return
-        const response = await fetch(`/api/deals/${id}`, { method: "DELETE" })
-        if (response.ok) fetchDeals()
+    const requestDelete = (deal: Deal) => {
+        setDealToDelete(deal)
+        setDeleteConfirmed(false)
+        setDeleteOpen(true)
     }
+
+    const handleDelete = async () => {
+        if (!dealToDelete) return
+        const response = await fetch(`/api/deals/${dealToDelete.id}`, { method: "DELETE" })
+        if (response.ok) {
+            setDeleteOpen(false)
+            setDealToDelete(null)
+            fetchDeals()
+        }
+    }
+
+    const deleteQuoteCount = dealToDelete?._count?.quotes ?? 0
+    const deleteInvoiceCount = dealToDelete?._count?.invoices ?? 0
+    const deleteHasDocuments = deleteQuoteCount > 0 || deleteInvoiceCount > 0
 
     return (
         <div className="-mx-6 flex h-[calc(100vh-3rem)] min-h-[620px] flex-col gap-4 px-3 sm:mx-0 sm:px-0">
@@ -241,7 +261,7 @@ export default function PipelinePage() {
                 role="region"
                 aria-label="Tablero de oportunidades"
             >
-                <div className="grid h-full min-w-[1080px] grid-cols-5 gap-3">
+                <div className="grid h-full min-w-[1280px] grid-cols-6 gap-3">
                     {STAGES.map((stage) => {
                         const stageDeals = filteredDeals.filter((d) => d.stage === stage.value)
                         const total = stageDeals.reduce((sum, d) => sum + Number(d.value), 0)
@@ -306,7 +326,7 @@ export default function PipelinePage() {
                                             )}
 
                                             <div className="mt-3 flex items-center justify-end gap-1 border-t border-slate-100 pt-2">
-                                                {deal.stage === "PROPUESTA_ENVIADA" && deal.quotes && deal.quotes.length > 0 && (
+                                                {(deal.stage === "PROPUESTA_ENVIADA" || deal.stage === "NEGOCIACION") && deal.quotes && deal.quotes.length > 0 && (
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
@@ -318,7 +338,7 @@ export default function PipelinePage() {
                                                         <FileText className="h-3.5 w-3.5" />
                                                     </Button>
                                                 )}
-                                                {(deal.stage === "PROSPECTO" || deal.stage === "CONTACTADO") && (
+                                                {(deal.stage === "PROSPECTO" || deal.stage === "CONTACTADO" || deal.stage === "NEGOCIACION") && (
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
@@ -336,7 +356,7 @@ export default function PipelinePage() {
                                                     aria-label={`Eliminar ${deal.title}`}
                                                     title="Eliminar oportunidad"
                                                     className="h-7 w-7 rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600"
-                                                    onClick={() => handleDelete(deal.id)}
+                                                    onClick={() => requestDelete(deal)}
                                                 >
                                                     <Trash2 className="h-3.5 w-3.5" />
                                                 </Button>
@@ -412,6 +432,53 @@ export default function PipelinePage() {
                             <Button type="submit">{editingDealId ? "Guardar Cambios" : "Crear Oportunidad"}</Button>
                         </DialogFooter>
                     </form>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={deleteOpen}
+                onOpenChange={(open) => {
+                    setDeleteOpen(open)
+                    if (!open) setDealToDelete(null)
+                }}
+            >
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Eliminar oportunidad</DialogTitle>
+                        <DialogDescription>
+                            {deleteHasDocuments
+                                ? `Al eliminar "${dealToDelete?.title ?? ""}" también se eliminarán ${deleteQuoteCount} ${deleteQuoteCount === 1 ? "cotización" : "cotizaciones"} y ${deleteInvoiceCount} ${deleteInvoiceCount === 1 ? "factura" : "facturas"}. Esta acción no se puede deshacer.`
+                                : "Esta acción eliminará la oportunidad de forma permanente."}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {deleteHasDocuments && (
+                        <label className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                            <input
+                                type="checkbox"
+                                checked={deleteConfirmed}
+                                onChange={(event) => setDeleteConfirmed(event.target.checked)}
+                                className="mt-0.5 h-4 w-4 accent-amber-600"
+                            />
+                            <span>
+                                Entiendo que se eliminarán documentos contables asociados y que no podré recuperarlos.
+                            </span>
+                        </label>
+                    )}
+
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)}>
+                            Cancelar
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            onClick={handleDelete}
+                            disabled={deleteHasDocuments && !deleteConfirmed}
+                        >
+                            Eliminar
+                        </Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 

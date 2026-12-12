@@ -30,6 +30,7 @@ export async function GET() {
                 createdAt: true,
                 updatedAt: true,
                 client: { select: { id: true, name: true, type: true } },
+                _count: { select: { quotes: true, invoices: true } },
                 quotes: {
                     select: {
                         id: true,
@@ -38,6 +39,7 @@ export async function GET() {
                         items: true,
                         subtotal: true,
                         tax: true,
+                        taxRate: true,
                         total: true,
                         validUntil: true,
                         notes: true,

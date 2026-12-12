@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { createQuoteSchema } from "@/lib/validations/quote"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { nextQuoteNumber } from "@/lib/numbering"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -17,6 +18,7 @@ const quoteSelect = {
     items: true,
     subtotal: true,
     tax: true,
+    taxRate: true,
     total: true,
     validUntil: true,
     notes: true,
@@ -30,42 +32,6 @@ const quoteSelect = {
             client: { select: { name: true, type: true } },
         },
     },
-}
-
-/**
- * Genera el próximo número de cotización para el usuario.
- * Formato: COT-YYYY-NNN (ej: COT-2026-001)
- */
-async function generateQuoteNumber(userId: string): Promise<string> {
-    const year = new Date().getFullYear()
-    const prefix = `COT-${year}-`
-
-    return await prisma.$transaction(async (tx) => {
-        for (let attempt = 0; attempt < 10; attempt++) {
-            const lastQuote = await tx.quote.findFirst({
-                where: {
-                    deal: { userId },
-                    quoteNumber: { startsWith: prefix },
-                },
-                orderBy: { quoteNumber: "desc" },
-            })
-
-            const sequence = lastQuote
-                ? parseInt(lastQuote.quoteNumber.split("-")[2], 10) + 1
-                : 1
-
-            const candidate = `${prefix}${String(sequence).padStart(3, "0")}`
-
-            const exists = await tx.quote.findUnique({
-                where: { quoteNumber: candidate },
-                select: { id: true },
-            })
-
-            if (!exists) return candidate
-        }
-
-        throw new Error("No se pudo generar número de cotización único")
-    })
 }
 
 /**
@@ -103,7 +69,7 @@ export async function GET(request: NextRequest) {
 
         const quotes = await prisma.quote.findMany({
             where: {
-                deal: { userId: session.user.id },
+                userId: session.user.id,
                 ...(dealId && { dealId }),
                 ...(statusFilter && { status: statusFilter }),
             },
@@ -129,6 +95,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "No autorizado" }, { status: 401 })
     }
 
+    const userId = session.user.id
+
     const parsed = createQuoteSchema.safeParse(await request.json().catch(() => null))
     if (!parsed.success) {
         return NextResponse.json(
@@ -147,7 +115,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Deal no encontrado" }, { status: 404 })
     }
 
-    const { subtotal, tax, total } = calculateTotals(items, taxRate ?? 16)
+    const rate = taxRate ?? 16
+    const { subtotal, tax, total } = calculateTotals(items, rate)
     const processedItems = items.map((item) => ({
         ...item,
         total: item.quantity * item.unitPrice,
@@ -156,20 +125,26 @@ export async function POST(request: NextRequest) {
     const maxRetries = 3
     for (let attempt = 0; attempt < maxRetries; attempt++) {
         try {
-            const quoteNumber = await generateQuoteNumber(session.user.id)
+            // Número y cotización se crean en la misma transacción: si la
+            // creación falla, la secuencia reservada también se revierte.
+            const quote = await prisma.$transaction(async (tx) => {
+                const quoteNumber = await nextQuoteNumber(tx, userId)
 
-            const quote = await prisma.quote.create({
-                data: {
-                    dealId,
-                    quoteNumber,
-                    items: processedItems,
-                    subtotal,
-                    tax,
-                    total,
-                    validUntil: validUntil ? new Date(`${validUntil}T12:00:00Z`) : null,
-                    notes: notes || null,
-                },
-                select: quoteSelect,
+                return tx.quote.create({
+                    data: {
+                        userId,
+                        dealId,
+                        quoteNumber,
+                        items: processedItems,
+                        subtotal,
+                        tax,
+                        taxRate: rate,
+                        total,
+                        validUntil: validUntil ? new Date(`${validUntil}T12:00:00Z`) : null,
+                        notes: notes || null,
+                    },
+                    select: quoteSelect,
+                })
             })
 
             return NextResponse.json(quote, { status: 201 })
