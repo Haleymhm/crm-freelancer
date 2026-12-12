@@ -951,7 +951,7 @@ No se importan desde ninguna página.
 
 ### Fase 1 — Producto y arquitectura
 
-> **Estado:** completada (12-dic-2026). Implementación en la rama `develop`.
+> **Estado:** completada (11-dic-2026). Implementación en la rama `develop`.
 
 - [x] Vista de detalle de deal con interacciones y recordatorios (R-14, R-17).
 - [x] Server Components/Server Actions para lecturas (R-13).
@@ -963,13 +963,14 @@ No se importan desde ninguna página.
 
 **Notas de implementación:**
 
-- Capa de datos y DTOs compartidos en `src/types/crm.ts` y `src/lib/data/` (`clients`, `deals`, `quotes`, `invoices`, `interactions`, `reminders`) con serialización consistente de `Decimal` y `Date`, paginación por cursor (`limit`/`cursor`) y búsqueda/filtros en servidor.
-- `/clientes`, `/pipeline`, `/cotizaciones`, `/facturas` y `/reportes` migrados a Server Components; el pipeline solo carga el resumen de la última cotización (sin `items`) y obtiene el detalle bajo demanda.
-- Nuevas vistas `/pipeline/[id]` (con pestañas de información, interacciones, recordatorios, cotizaciones y facturas) y `/clientes/[id]` (vista 360° con deals, interacciones, cotizaciones y facturas), más campos `description` y `expectedCloseDate` en el formulario de deal.
-- Kanban migrado a `@dnd-kit/core` (`PointerSensor`, `TouchSensor`, `KeyboardSensor`, `DragOverlay`), menú accesible "Mover a etapa" y actualización optimista con rollback y toast de error.
-- Reemplazados todos los `confirm()`/`alert()` por `ConfirmDialog` (`AlertDialog` semantics) y `ToastProvider` (`@radix-ui/react-toast` con `aria-live`), más `aria-label` descriptivos y manejo de errores en formularios.
-- Sidebar responsive con drawer móvil, colapso en desktop y ruta activa con `startsWith`; agregados `loading.tsx`, `error.tsx`, `not-found.tsx`, `Skeleton` y `EmptyState`.
-- Verificación ejecutada tras los cambios: `tsc --noEmit`, `pnpm run lint` (0 errores) y `pnpm run build` correctos.
+- **DTOs y capa de datos (`src/types/crm.ts`, `src/lib/data/`):** serialización uniforme de `Decimal` a `number` y `Date` a ISO string en `src/lib/data/serializers.ts` (R-16), más módulos `clients`, `deals`, `quotes`, `invoices`, `interactions` y `reminders` con paginación por cursor (`limit`/`cursor`) y búsqueda/filtros en servidor (R-09).
+- **APIs paginadas y detalle de deal:** `GET /api/clientes`, `/api/deals`, `/api/cotizaciones`, `/api/facturas`, `/api/interacciones` y `/api/recordatorios` devuelven `{ items, nextCursor, total }`; `GET /api/deals` solo incluye el resumen de la última cotización (sin `items`), y se añadió `GET /api/deals/[id]`.
+- **Server Components:** migradas las lecturas iniciales de `/clientes`, `/pipeline`, `/cotizaciones`, `/facturas` y `/reportes` a Server Components con filtros/búsqueda/paginación por URL (`searchParams`) y `router.refresh()` tras mutaciones (R-13).
+- **Vistas de detalle (R-14, R-17):** nuevas rutas `/pipeline/[id]` (pestañas Información, Interacciones, Recordatorios, Cotizaciones y Facturas conectando `InteractionForm`, `InteractionList`, `ReminderForm` y `ReminderList`) y `/clientes/[id]` (vista 360° con oportunidades, interacciones, cotizaciones y facturas). Añadidos `description` y `expectedCloseDate` en `DealFormDialog`, y enlaces directos desde el dashboard (`RecentActivities`, `PendingReminders`).
+- **Kanban `@dnd-kit` con optimistic UI (R-31):** migrado `PipelineBoard` a `@dnd-kit/core` (`PointerSensor`, `TouchSensor`, `KeyboardSensor`, `DragOverlay`), menú accesible "Mover a etapa" como alternativa por teclado/táctil, y actualización optimista con rollback automático y toast de error si falla `PATCH /api/deals/[id]`.
+- **Accesibilidad, feedback y errores (R-27, R-28, R-29, R-32, R-18):** eliminados todos los `confirm()`/`alert()` mediante `ConfirmDialog` (`role="alertdialog"`) y `ToastProvider` (`@radix-ui/react-toast` con `role="status"`/`role="alert"` y `aria-live`), añadidos `aria-label` descriptivos en botones icónicos, manejo de errores en formularios (`QuoteForm`, `InvoiceForm`, `InteractionForm`, `ReminderForm`, `DealFormDialog`) y carga dinámica de `@react-pdf/renderer` al exportar PDF.
+- **Sidebar y estados de carga (R-30, R-34):** `Sidebar` con drawer móvil, colapso en desktop y estado activo con `startsWith`; añadidos `loading.tsx` en `(dashboard)` y subrutas, `error.tsx`, `not-found.tsx`, `Skeleton` y `EmptyState`.
+- **Verificación:** `pnpm exec tsc --noEmit`, `pnpm run lint` (0 errores, 4 warnings preexistentes) y `pnpm run build` (20/20 páginas compiladas) correctos tras los últimos cambios. Pendiente de verificación funcional con PostgreSQL en vivo (el entorno no tenía acceso a base de datos).
 
 ### Fase 2 — Negocio
 
