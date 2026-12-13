@@ -99,3 +99,11 @@ export const registerLimiter = new SlidingWindowLimiter(3, 60)
 export const authRouteLimiter = new SlidingWindowLimiter(20, 60)
 export const mutationLimiter = new SlidingWindowLimiter(60, 60)
 export const loginLockout = new ProgressiveLockout(5, 60, 3600)
+
+// Envío de correo (ventanas de una hora según SEND_EMAIL.md)
+export const emailTestLimiter = new SlidingWindowLimiter(5, 3600)
+export const emailManualLimiter = new SlidingWindowLimiter(10, 3600)
+export const emailDocumentLimiter = new SlidingWindowLimiter(20, 3600)
+
+// Verificación de email y recuperación de contraseña
+export const authEmailLimiter = new SlidingWindowLimiter(5, 3600)

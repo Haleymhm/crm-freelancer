@@ -18,9 +18,10 @@ import {
 } from "@/components/ui/table"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useToast } from "@/components/ui/toast"
+import { EmailComposer } from "@/components/correos/email-composer"
 import { QuoteStatusBadge } from "./quote-status-badge"
 import { formatCurrency, formatDate } from "@/lib/utils"
-import { Trash2, SendHorizontal, CheckCircle, XCircle, FileDown } from "lucide-react"
+import { Trash2, SendHorizontal, CheckCircle, XCircle, FileDown, Mail } from "lucide-react"
 import type { QuoteStatus } from "@prisma/client"
 import type { LineItemDTO, QuoteDTO } from "@/types/crm"
 
@@ -51,6 +52,7 @@ export function QuoteDetailDialog({
     const [actionLoading, setActionLoading] = useState(false)
     const [exportLoading, setExportLoading] = useState(false)
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+    const [emailOpen, setEmailOpen] = useState(false)
     const { toast } = useToast()
 
     if (!quote) return null
@@ -258,6 +260,17 @@ export function QuoteDetailDialog({
                                 <FileDown className="h-4 w-4 mr-1.5" />
                                 {exportLoading ? "Generando PDF..." : "Exportar PDF"}
                             </Button>
+                            {(quote.status === "BORRADOR" || quote.status === "ENVIADA") && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setEmailOpen(true)}
+                                >
+                                    <Mail className="h-4 w-4 mr-1.5" />
+                                    Enviar por correo
+                                </Button>
+                            )}
                             {quote.status === "BORRADOR" && (
                                 <>
                                     <Button
@@ -311,6 +324,21 @@ export function QuoteDetailDialog({
                     </div>
                 </DialogContent>
             </Dialog>
+
+            <EmailComposer
+                open={emailOpen}
+                onOpenChange={setEmailOpen}
+                endpoint={`/api/cotizaciones/${quote.id}/enviar`}
+                title="Enviar cotización"
+                description="Se adjuntará el PDF y la cotización quedará marcada como enviada."
+                submitLabel="Enviar cotización"
+                defaultSubject={`Cotización ${quote.quoteNumber} — ${quote.deal.title}`}
+                allowEmptyFields
+                onSuccess={() => {
+                    onStatusChange()
+                    onOpenChange(false)
+                }}
+            />
 
             <ConfirmDialog
                 open={confirmDeleteOpen}

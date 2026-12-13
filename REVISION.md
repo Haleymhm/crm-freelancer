@@ -287,6 +287,7 @@ Un deal en `NEGOCIACION` no pertenece a ninguna columna: no se muestra, no se pu
 #### R-10 — El estado `VENCIDA` no se actualiza automáticamente
 
 **Severidad:** media  
+**Estado:** resuelto (13-dic-2026).  
 **Ubicación:** `src/app/api/facturas/[id]/route.ts:11-16`, `src/app/api/facturas/route.ts:156`.
 
 **Problema:** una factura `PENDIENTE` con `dueDate` pasada sigue apareciendo como pendiente hasta que alguien la cambia manualmente a `VENCIDA`.
@@ -457,6 +458,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-19 — Registro sin verificación de email y respuesta anti-enumeración engañosa
 
 **Severidad:** alta  
+**Estado:** resuelto (13-dic-2026), con verificación opcional mediante `REQUIRE_EMAIL_VERIFICATION`.  
 **Ubicación:** `src/app/api/registro/route.ts:39-65`, `src/app/(auth)/registro/page.tsx:53-55`, `src/app/(auth)/login/page.tsx`.
 
 **Problema:** el endpoint responde 202 siempre, incluso si el email ya existe, pero **no envía ningún correo de verificación**. Alguien puede registrar el email de otra persona y bloquearla. Además, la página de login no lee `?registered=true`, así que el usuario no ve confirmación.
@@ -474,6 +476,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-20 — No hay recuperación de contraseña ni revocación de sesiones JWT
 
 **Severidad:** media-alta  
+**Estado:** resuelto (13-dic-2026).  
 **Ubicación:** `src/lib/auth.ts`.
 
 **Problema:** la estrategia es JWT. Si cambias la contraseña, los tokens existentes siguen siendo válidos hasta su expiración (8 horas). No existe flujo de reset.
@@ -974,11 +977,22 @@ No se importan desde ninguna página.
 
 ### Fase 2 — Negocio
 
-- [ ] Envío de correos según `SEND_EMAIL.md`.
-- [ ] PDF de factura y envío.
-- [ ] Facturas vencidas automáticas (R-10).
-- [ ] Reportes con filtros de fecha y exportación CSV.
-- [ ] Verificación de email y reset de contraseña (R-19, R-20).
+> **Estado:** completada (13-dic-2026). Implementación en la rama `develop`.
+
+- [x] Envío de correos según `SEND_EMAIL.md`.
+- [x] PDF de factura y envío.
+- [x] Facturas vencidas automáticas (R-10).
+- [x] Reportes con filtros de fecha y exportación CSV.
+- [x] Verificación de email y reset de contraseña (R-19, R-20).
+
+**Notas de implementación:**
+
+- Correo: `src/lib/email.ts` (transporter SMTP perezoso, errores traducidos, `canSendFromAccount`), plantillas HTML/texto en `src/lib/email-templates.ts`, validaciones en `src/lib/validations/email.ts`. Endpoints `/api/email/test`, `/api/email/enviar`, `/api/cotizaciones/[id]/enviar` y `/api/facturas/[id]/enviar`, con rate limits de 5/10/20 por hora y registro de cada envío como `Interaction` `EMAIL`. Página `/correos` y acción rápida desde Clientes.
+- PDF: `src/components/facturas/invoice-pdf.tsx` y `src/lib/pdf.tsx` (render en servidor con `runtime = "nodejs"`). Descarga vía `/api/facturas/[id]/pdf` y `/api/cotizaciones/[id]/pdf`; el envío adjunta el PDF.
+- Vencidas: `src/lib/invoices/status.ts` sincroniza `PENDIENTE → VENCIDA` al listar/leer facturas o el detalle de un deal. La creación queda restringida a `PENDIENTE`; los cambios de estado pasan por `PATCH`.
+- Reportes: filtros `from`/`to` en la página y en las rutas de métricas; exportación CSV de deals y facturas con BOM, escape y protección contra fórmulas.
+- Cuentas: modelos `VerificationToken` (hash SHA-256, caducidad, un solo uso), `User.emailVerified`, `User.tokenVersion` e `Invoice.sentAt`. Flujos `/verificar-email`, `/recuperar` y `/restablecer`; el reset incrementa `tokenVersion` y el callback `jwt` revalida cada 5 minutos para revocar sesiones.
+- Migración: `20261213000000_fase2_email_auth`.
 
 ### Fase 3 — Robustez
 

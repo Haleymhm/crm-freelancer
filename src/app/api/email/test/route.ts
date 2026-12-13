@@ -1,0 +1,70 @@
+import { NextRequest, NextResponse } from "next/server"
+import { auth } from "@/lib/auth"
+import { isSameOrigin } from "@/lib/http/same-origin"
+import { emailTestLimiter } from "@/lib/rate-limit"
+import {
+    EmailConfigurationError,
+    EmailDeliveryError,
+    canSendFromAccount,
+    isEmailConfigured,
+    sendEmail,
+    verifyEmailConnection,
+} from "@/lib/email"
+import { renderTestEmail } from "@/lib/email-templates"
+
+export const runtime = "nodejs"
+
+export async function POST(request: NextRequest) {
+    try {
+        if (!isSameOrigin(request)) {
+            return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
+        }
+
+        const session = await auth()
+        if (!session?.user?.id || !session.user.email) {
+            return NextResponse.json({ error: "No autorizado" }, { status: 401 })
+        }
+
+        if (!isEmailConfigured()) {
+            return NextResponse.json(
+                { error: "El envío de correo no está configurado en el servidor." },
+                { status: 503 }
+            )
+        }
+
+        if (!canSendFromAccount(session.user.email)) {
+            return NextResponse.json(
+                { error: "Tu cuenta no tiene permiso para enviar correos." },
+                { status: 403 }
+            )
+        }
+
+        const { success } = await emailTestLimiter.limit(`email:test:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Alcanzaste el límite de pruebas por hora." },
+                { status: 429 }
+            )
+        }
+
+        await verifyEmailConnection()
+        const rendered = renderTestEmail()
+        const messageId = await sendEmail({
+            to: session.user.email,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+        })
+
+        return NextResponse.json({ ok: true, messageId })
+    } catch (error) {
+        if (error instanceof EmailConfigurationError) {
+            return NextResponse.json({ error: error.message }, { status: 503 })
+        }
+        if (error instanceof EmailDeliveryError) {
+            return NextResponse.json({ error: error.message }, { status: 502 })
+        }
+        console.error("email_test_failed", error)
+        return NextResponse.json({ error: "No se pudo enviar el correo de prueba" }, { status: 500 })
+    }
+}

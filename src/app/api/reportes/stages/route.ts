@@ -1,20 +1,23 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { getDealsByStage } from "@/lib/dashboard-data"
+import { parseDateRange } from "@/lib/reports/range"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
         const session = await auth()
         if (!session?.user?.id) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const raw = await getDealsByStage(session.user.id)
+        const { searchParams } = new URL(request.url)
+        const range = parseDateRange(searchParams.get("from"), searchParams.get("to"))
+        const raw = await getDealsByStage(session.user.id, range)
         const data = raw.map((item) => ({
             stage: item.stage,
             count: item._count.id,

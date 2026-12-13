@@ -25,8 +25,14 @@ export default auth((req) => {
     const isLoggedIn = Boolean(userId)
     const { pathname } = req.nextUrl
     const isAuthPage = pathname === "/login" || pathname === "/registro"
+    // Páginas accesibles sin sesión (verificación y recuperación de cuenta).
+    const isPublicPage =
+        isAuthPage ||
+        pathname === "/recuperar" ||
+        pathname === "/restablecer" ||
+        pathname === "/verificar-email"
 
-    if (!isLoggedIn && !isAuthPage) {
+    if (!isLoggedIn && !isPublicPage) {
         return NextResponse.redirect(new URL("/login", req.url))
     }
 

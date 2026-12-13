@@ -11,9 +11,20 @@ if (process.env.NODE_ENV === "production" && (!authSecret || authSecret.length <
 }
 
 const isProduction = process.env.NODE_ENV === "production"
+const requireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION === "true"
+
+// Hash de relleno para igualar el tiempo de respuesta cuando el usuario no
+// existe (evita enumeración por timing). Se precalcula para no bloquear el
+// arranque del servidor.
+const dummyPasswordHash = "$2a$12$JzcHurjLDRykZMjslp6Cz.KGr1rpbLwBKcm5MApU5VZHdnyUA7X16"
+
+// Revalidar la versión del token cada 5 minutos para revocar sesiones tras un
+// cambio de contraseña (R-20).
+const TOKEN_VERSION_CHECK_MS = 5 * 60 * 1000
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
     secret: authSecret,
+    trustHost: true,
     session: {
         strategy: "jwt",
         maxAge: 8 * 60 * 60,
@@ -65,16 +76,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     where: { email },
                 })
 
-                if (!user || !user.password) {
+                const passwordMatch = await bcrypt.compare(
+                    password,
+                    user?.password ?? dummyPasswordHash
+                )
+
+                if (!user || !passwordMatch) {
                     loginLockout.recordFailure(rateKey)
                     throw new Error("Credenciales incorrectas")
                 }
 
-                const passwordMatch = await bcrypt.compare(password, user.password)
-
-                if (!passwordMatch) {
+                if (requireEmailVerification && !user.emailVerified) {
                     loginLockout.recordFailure(rateKey)
-                    throw new Error("Credenciales incorrectas")
+                    throw new Error(
+                        "Debes verificar tu correo electrónico antes de iniciar sesión."
+                    )
                 }
 
                 loginLockout.reset(rateKey)
@@ -90,8 +106,32 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     callbacks: {
         async jwt({ token, user }) {
             if (user) {
+                const dbUser = await prisma.user.findUnique({
+                    where: { id: user.id },
+                    select: { tokenVersion: true },
+                })
                 token.id = user.id
+                token.tokenVersion = dbUser?.tokenVersion ?? 0
+                token.versionCheckedAt = Date.now()
+                return token
             }
+
+            const lastCheck =
+                typeof token.versionCheckedAt === "number" ? token.versionCheckedAt : 0
+            if (Date.now() - lastCheck > TOKEN_VERSION_CHECK_MS) {
+                const dbUser = await prisma.user.findUnique({
+                    where: { id: token.id as string },
+                    select: { tokenVersion: true },
+                })
+
+                if (!dbUser || dbUser.tokenVersion !== token.tokenVersion) {
+                    // Sesión revocada: token nulo invalida la sesión actual.
+                    return null
+                }
+
+                token.versionCheckedAt = Date.now()
+            }
+
             return token
         },
         async session({ session, token }) {

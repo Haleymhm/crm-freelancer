@@ -1,20 +1,23 @@
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { getMonthlyRevenue } from "@/lib/dashboard-data"
+import { parseDateRange } from "@/lib/reports/range"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
     try {
         const session = await auth()
         if (!session?.user?.id) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const data = await getMonthlyRevenue(session.user.id)
+        const { searchParams } = new URL(request.url)
+        const range = parseDateRange(searchParams.get("from"), searchParams.get("to"))
+        const data = await getMonthlyRevenue(session.user.id, range)
         return NextResponse.json(data, { headers: noStoreHeaders })
     } catch (error) {
         console.error("report_revenue_failed", error)

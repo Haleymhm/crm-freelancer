@@ -77,6 +77,7 @@ export interface InvoiceDTO {
     total: number
     dueDate: string
     paidAt: string | null
+    sentAt: string | null
     notes: string | null
     createdAt: string
     updatedAt: string

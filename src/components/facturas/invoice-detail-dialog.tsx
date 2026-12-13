@@ -12,9 +12,10 @@ import {
 } from "@/components/ui/dialog"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { useToast } from "@/components/ui/toast"
+import { EmailComposer } from "@/components/correos/email-composer"
 import { InvoiceStatusBadge } from "@/components/facturas/invoice-status-badge"
 import { formatCurrency, formatDate } from "@/lib/utils"
-import { Trash2, Send } from "lucide-react"
+import { Trash2, Send, Mail, FileDown } from "lucide-react"
 import type { InvoiceStatus } from "@prisma/client"
 import type { InvoiceDTO } from "@/types/crm"
 
@@ -43,6 +44,7 @@ export function InvoiceDetailDialog({
 }: InvoiceDetailDialogProps) {
     const [loading, setLoading] = useState(false)
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+    const [emailOpen, setEmailOpen] = useState(false)
     const { toast } = useToast()
 
     if (!invoice) return null
@@ -157,6 +159,12 @@ export function InvoiceDetailDialog({
                                     <p className="font-medium">{formatDate(invoice.paidAt)}</p>
                                 </div>
                             )}
+                            {invoice.sentAt && (
+                                <div>
+                                    <span className="text-muted-foreground">Enviada:</span>
+                                    <p className="font-medium">{formatDate(invoice.sentAt)}</p>
+                                </div>
+                            )}
                         </div>
 
                         <div className="rounded-lg border">
@@ -200,6 +208,22 @@ export function InvoiceDetailDialog({
                     </div>
 
                     <DialogFooter className="gap-2">
+                        <Button asChild type="button" variant="outline">
+                            <a href={`/api/facturas/${invoice.id}/pdf`}>
+                                <FileDown className="h-4 w-4 mr-1" />
+                                Descargar PDF
+                            </a>
+                        </Button>
+                        {invoice.status !== "CANCELADA" && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setEmailOpen(true)}
+                            >
+                                <Mail className="h-4 w-4 mr-1" />
+                                Enviar por correo
+                            </Button>
+                        )}
                         {invoice.status === "PENDIENTE" && (
                             <>
                                 <Button
@@ -243,6 +267,21 @@ export function InvoiceDetailDialog({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <EmailComposer
+                open={emailOpen}
+                onOpenChange={setEmailOpen}
+                endpoint={`/api/facturas/${invoice.id}/enviar`}
+                title="Enviar factura"
+                description="Se adjuntará el PDF de la factura al correo."
+                submitLabel="Enviar factura"
+                defaultSubject={`Factura ${invoice.invoiceNumber} — ${invoice.deal.title}`}
+                allowEmptyFields
+                onSuccess={() => {
+                    onStatusChange()
+                    onOpenChange(false)
+                }}
+            />
 
             <ConfirmDialog
                 open={confirmDeleteOpen}

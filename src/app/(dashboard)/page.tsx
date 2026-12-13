@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { DollarSign, FileText, TrendingUp, Users, ArrowUpRight, ArrowDownRight } from "lucide-react"
+import { DollarSign, FileText, Users, ArrowUpRight, ArrowDownRight } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
 import { RecentActivities } from "@/components/dashboard/recent-activities"
 import { PendingReminders } from "@/components/dashboard/pending-reminders"

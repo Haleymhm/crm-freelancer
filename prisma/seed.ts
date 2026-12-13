@@ -96,6 +96,7 @@ async function main() {
             email: seedEmail,
             password: hashedPassword,
             name: "Seed User",
+            emailVerified: new Date(),
         },
     })
 
@@ -185,6 +186,7 @@ async function main() {
             total: 29000,
             status: "PENDIENTE",
             dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+            sentAt: new Date(),
             notes: "Anticipo de la fase 1.",
         },
     })

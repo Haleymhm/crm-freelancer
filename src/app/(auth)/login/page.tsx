@@ -1,8 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { Suspense, useState } from "react"
 import { signIn } from "next-auth/react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Button } from "@/components/ui/button"
@@ -12,10 +12,26 @@ import Link from "next/link"
 import Image from "next/image"
 import { loginSchema, LoginFormData } from "@/lib/validations/auth"
 
-export default function LoginPage() {
+function getNotice(params: URLSearchParams): string {
+    if (params.get("registered") === "true") {
+        return "Cuenta creada. Si el correo está configurado, recibirás un enlace de verificación."
+    }
+    if (params.get("verified") === "true") {
+        return "Correo verificado correctamente. Ya puedes iniciar sesión."
+    }
+    if (params.get("reset") === "true") {
+        return "Contraseña actualizada. Inicia sesión con tu nueva contraseña."
+    }
+    return ""
+}
+
+function LoginContent() {
     const router = useRouter()
+    const searchParams = useSearchParams()
     const [error, setError] = useState("")
     const [loading, setLoading] = useState(false)
+
+    const notice = getNotice(searchParams)
 
     const {
         register,
@@ -46,8 +62,7 @@ export default function LoginPage() {
                 router.push("/")
                 router.refresh()
             }
-        } catch (error) {
-            
+        } catch {
             setError("Error al iniciar sesión")
         } finally {
             setLoading(false)
@@ -90,8 +105,14 @@ export default function LoginPage() {
                             )}
                         </div>
                         <div className="space-y-2 text-left">
-                            <div className="flex items-center">
+                            <div className="flex items-center justify-between">
                                 <Label htmlFor="password">Contraseña</Label>
+                                <Link
+                                    href="/recuperar"
+                                    className="text-xs text-primary hover:underline"
+                                >
+                                    ¿Olvidaste tu contraseña?
+                                </Link>
                             </div>
                             <Input
                                 id="password"
@@ -103,6 +124,14 @@ export default function LoginPage() {
                                 <span className="text-sm text-red-500">{errors.password.message}</span>
                             )}
                         </div>
+                        {notice && (
+                            <div
+                                role="status"
+                                className="rounded-md border border-green-300 bg-green-50 px-3 py-2 text-sm text-green-800"
+                            >
+                                {notice}
+                            </div>
+                        )}
                         {error && (
                             <div className="text-sm text-red-500 text-left">
                                 {error}
@@ -121,5 +150,13 @@ export default function LoginPage() {
                 </div>
             </div>
         </div>
+    )
+}
+
+export default function LoginPage() {
+    return (
+        <Suspense fallback={null}>
+            <LoginContent />
+        </Suspense>
     )
 }
