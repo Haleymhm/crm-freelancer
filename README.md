@@ -43,6 +43,7 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - `POST /api/email/test`, `POST /api/email/enviar` — Prueba SMTP y envío manual (solo la cuenta configurada).
 - `POST /api/cotizaciones/[id]/enviar`, `POST /api/facturas/[id]/enviar` — Envío por correo con PDF adjunto.
 - `GET /api/cotizaciones/[id]/pdf`, `GET /api/facturas/[id]/pdf` — Descarga del PDF generado en servidor.
+- `GET /api/health` — Healthcheck público: comprueba la base de datos y devuelve `200` o `503` con latencia y uptime.
 
 ## 🔒 Seguridad y Hardening
 
@@ -50,7 +51,8 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - **Sesión y Cookies:** Cookies `HttpOnly`, `SameSite=Lax`, `Secure` en producción (prefijo `__Host-`), `maxAge` de 8 horas y validación obligatoria de `AUTH_SECRET` (>= 32 caracteres) en producción.
 - **Aislamiento servidor-cliente:** Uso de `server-only` en la capa de acceso a datos (`prisma`, `auth`, `dashboard-data`, `rate-limit`, `email`, helpers HTTP).
 - **Correo y tokens:** Credenciales SMTP solo en servidor, envío restringido a `GMAIL_USER`/`EMAIL_ALLOWED_USERS`, tokens de verificación y reset guardados como hash SHA-256 con caducidad y un solo uso.
-- **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, `pnpm audit --prod`, verificación de cabeceras con `curl -I`) y [`.github/dependabot.yml`](.github/dependabot.yml).
+- **Rate limiting:** ventana deslizante por IP/usuario y bloqueo progresivo en login. Usa Redis/Upstash si se definen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (recomendado en producción multi-instancia) y cae a memoria del proceso si no está configurado o Redis falla.
+- **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, pruebas con Vitest, `pnpm audit --prod`, verificación de cabeceras con `curl -I`) y [`.github/dependabot.yml`](.github/dependabot.yml).
 
 ## 📋 Requisitos Previos
 
@@ -136,9 +138,27 @@ APP_URL="http://localhost:3000"
 - `pnpm run build`: Genera el build de producción.
 - `pnpm run start`: Inicia el servidor de producción.
 - `pnpm run lint`: Ejecuta ESLint.
+- `pnpm test`: Ejecuta las pruebas unitarias con Vitest.
+- `pnpm run test:watch`: Vitest en modo watch durante el desarrollo.
 - `pnpm exec tsc --noEmit`: Verifica tipos con TypeScript.
 - `pnpm run seed`: Carga datos de ejemplo (idempotente, solo desarrollo).
 - `pnpm run postinstall`: Ejecuta `prisma generate`.
+
+## 🧪 Pruebas
+
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo y lectura de cuerpos HTTP.
+
+```bash
+pnpm test
+```
+
+Se ejecutan también en CI en cada push y pull request. La configuración está en `vitest.config.mts`.
+
+## 📈 Observabilidad
+
+- `GET /api/health` responde `200` con `{ status: "ok", database: "up", latencyMs, uptimeSeconds }` o `503` si la base de datos no responde.
+- Los logs son JSON de una línea (`src/lib/logger.ts`) con `level`, `message`, `timestamp` y contexto. Ajusta el nivel con `LOG_LEVEL` (`debug`, `info`, `warn`, `error`).
+- `src/instrumentation.ts` registra los errores no controlados con su ruta y `x-request-id`.
 
 ## 🗄️ Migraciones de base de datos
 

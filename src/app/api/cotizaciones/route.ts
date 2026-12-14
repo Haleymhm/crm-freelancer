@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { createQuoteSchema } from "@/lib/validations/quote"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { readJsonBody } from "@/lib/http/request"
+import { mutationLimiter } from "@/lib/rate-limit"
 import { nextQuoteNumber } from "@/lib/numbering"
 import { listQuotes, quoteSelect } from "@/lib/data/quotes"
 
@@ -73,7 +75,18 @@ export async function POST(request: NextRequest) {
 
     const userId = session.user.id
 
-    const parsed = createQuoteSchema.safeParse(await request.json().catch(() => null))
+    const { success } = await mutationLimiter.limit(`quote:${userId}`)
+    if (!success) {
+        return NextResponse.json(
+            { error: "Demasiadas solicitudes. Intenta más tarde." },
+            { status: 429 }
+        )
+    }
+
+    const body = await readJsonBody(request)
+    if (!body.ok) return body.response
+
+    const parsed = createQuoteSchema.safeParse(body.data)
     if (!parsed.success) {
         return NextResponse.json(
             { error: "Datos inválidos", details: parsed.error.flatten() },

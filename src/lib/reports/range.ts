@@ -16,7 +16,10 @@ export function parseDateRange(fromRaw?: string | null, toRaw?: string | null): 
     let to = parseDate(toRaw, true)
 
     if (from && to && from.getTime() > to.getTime()) {
-        ;[from, to] = [to, from]
+        // Reinterpretar las fechas invertidas: la menor debe quedar como
+        // inicio de día y la mayor como fin de día.
+        from = parseDate(toRaw)
+        to = parseDate(fromRaw, true)
     }
 
     return { from, to }

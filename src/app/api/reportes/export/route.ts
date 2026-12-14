@@ -2,25 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { parseDateRange, rangeWhere } from "@/lib/reports/range"
+import { toCsv } from "@/lib/reports/csv"
 import { markOverdueInvoices } from "@/lib/invoices/status"
-
-function csvCell(value: unknown): string {
-    let text = value === null || value === undefined ? "" : String(value)
-    // Evita inyección de fórmulas al abrir el CSV en hojas de cálculo.
-    if (typeof value === "string" && /^[=+\-@]/.test(text)) {
-        text = `'${text}`
-    }
-    if (/[",\r\n]/.test(text)) {
-        return `"${text.replace(/"/g, '""')}"`
-    }
-    return text
-}
-
-function toCsv(headers: string[], rows: unknown[][]): string {
-    const lines = [headers, ...rows].map((row) => row.map(csvCell).join(","))
-    // BOM para que Excel respete los acentos
-    return `\uFEFF${lines.join("\r\n")}`
-}
 
 function isoDate(value: Date | null | undefined): string {
     return value ? value.toISOString().slice(0, 10) : ""

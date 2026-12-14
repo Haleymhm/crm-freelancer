@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma"
 import { Prisma } from "@prisma/client"
 import { updateDealSchema } from "@/lib/validations/deal"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { readJsonBody } from "@/lib/http/request"
+import { mutationLimiter } from "@/lib/rate-limit"
 import { getDealDetail } from "@/lib/data/deals"
 
 const noStoreHeaders = {
@@ -50,7 +52,18 @@ export async function PATCH(
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const parsed = updateDealSchema.safeParse(await request.json().catch(() => null))
+        const { success } = await mutationLimiter.limit(`deal:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
+        const body = await readJsonBody(request)
+        if (!body.ok) return body.response
+
+        const parsed = updateDealSchema.safeParse(body.data)
         if (!parsed.success) {
             return NextResponse.json(
                 { error: "Datos inválidos", details: parsed.error.flatten() },
@@ -131,6 +144,14 @@ export async function DELETE(
 
         if (!session?.user?.id) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
+        }
+
+        const { success } = await mutationLimiter.limit(`deal:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
         }
 
         const deal = await prisma.deal.deleteMany({

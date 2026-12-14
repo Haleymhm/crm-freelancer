@@ -381,6 +381,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-15 — Boilerplate duplicado y hardening inconsistente en las API routes
 
 **Severidad:** media-alta  
+**Estado:** parcialmente resuelto (14-dic-2026). Todas las mutaciones de clientes, deals, cotizaciones, facturas, interacciones y recordatorios usan `readJsonBody` (límite de 1 MB) y `mutationLimiter`; auth y correo mantienen limitadores específicos. Los helpers `withAuth`/`apiError` para eliminar el boilerplate siguen pendientes.   
 **Ubicación:** `src/app/api/clientes/route.ts:70`, `src/app/api/deals/route.ts:71`, `src/app/api/cotizaciones/route.ts:132`, `src/app/api/registro/route.ts:29`, `src/app/api/facturas/route.ts:99`.
 
 **Problema:**
@@ -493,6 +494,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-21 — Rate limiting y lockout en memoria
 
 **Severidad:** media  
+**Estado:** resuelto (14-dic-2026). `src/lib/rate-limit.ts` usa Redis/Upstash cuando existen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (o `KV_REST_API_URL`/`KV_REST_API_TOKEN`), con scripts Lua atómicos, y cae al backend en memoria si no está configurado o si Redis falla.   
 **Ubicación:** `src/lib/rate-limit.ts`.
 
 **Problema:** el limitador y el bloqueo progresivo viven en memoria. Se reinician con el proceso y no funcionan con varias instancias.
@@ -569,6 +571,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-26 — `AUDITORIA.md` está desactualizado
 
 **Severidad:** baja-media (documentación)  
+**Estado:** resuelto (14-dic-2026). `AUDITORIA.md` conserva la evidencia histórica con un aviso de estado y un resumen de las correcciones; la fuente vigente es este documento.   
 **Ubicación:** `AUDITORIA.md`.
 
 **Problema:** el cuerpo dice que no hay proxy, rate limiting ni cabeceras, mientras el checklist los marca como implementados. También afirma que el rate limiting global y el límite de payload están completos, pero no es así (R-15).
@@ -711,7 +714,8 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-37 — No hay tests y los de TestSprite están obsoletos
 
-**Ubicación:** `testsprite_tests/`.
+**Ubicación:** `testsprite_tests/`.  
+**Estado:** parcialmente resuelto (14-dic-2026). Vitest cubre numeración, transiciones, facturas vencidas, rangos de reportes, CSV, validaciones, rate limiting, permisos de correo y lectura de cuerpos; se ejecuta en CI. Los E2E con navegador siguen pendientes y `testsprite_tests/` no se usa.
 
 **Problema:** no hay tests unitarios, de integración ni E2E en CI. Los tests de TestSprite son de marzo, apuntan a `/contactos` y `/empresas` (rutas que ya no existen) y hablan de “módulo en desarrollo”.
 
@@ -775,6 +779,8 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-42 — Dependencias y componentes sin uso
 
+**Estado:** resuelto (14-dic-2026). Se eliminaron `@auth/prisma-adapter`, `@tanstack/react-table`, `date-fns` y `@dnd-kit/sortable`; el resto de dependencias y componentes se usa en la UI actual.
+
 **Dependencias:** `@tanstack/react-table`, `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`, `@auth/prisma-adapter`, `date-fns`, `@radix-ui/react-toast`, `@radix-ui/react-popover`, `@radix-ui/react-dropdown-menu`, `@radix-ui/react-tabs`.
 
 **Componentes UI sin uso:** `dropdown-menu.tsx`, `popover.tsx`, `tabs.tsx`, `toast` (no existe componente), entre otros.
@@ -787,7 +793,8 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-43 — `PRD.md` está desactualizado
 
-**Ubicación:** `PRD.md:36-43`.
+**Ubicación:** `PRD.md:36-43`.  
+**Estado:** resuelto (14-dic-2026). `PRD.md` describe el modelo `Client` unificado, las vistas de detalle, dnd-kit, correo/PDF y las limitaciones actuales.
 
 **Problema:** describe contactos y empresas separados, pero el código usa un `Client` unificado. También promete dnd-kit y vistas de detalle que no existen.
 
@@ -811,7 +818,8 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-45 — Falta observabilidad y healthcheck
 
-**Ubicación:** proyecto en general.
+**Ubicación:** proyecto en general.  
+**Estado:** resuelto (14-dic-2026). Nuevo `GET /api/health` (comprueba la base de datos, devuelve 200/503), logger JSON en `src/lib/logger.ts` y `src/instrumentation.ts` para errores no controlados.
 
 **Problema:** solo hay `console.error`, sin request ID, sin healthcheck y sin captura centralizada de errores.
 
@@ -996,11 +1004,21 @@ No se importan desde ninguna página.
 
 ### Fase 3 — Robustez
 
-- [ ] Redis/Upstash para rate limiting (R-21).
-- [ ] Revocación de sesiones JWT (R-20).
-- [ ] Tests unitarios/E2E en CI (R-37).
-- [ ] Observabilidad y healthcheck (R-45).
-- [ ] Limpieza de dependencias y documentación (R-42, R-43, R-26).
+> **Estado:** completada (14-dic-2026), salvo los E2E con navegador.
+
+- [x] Redis/Upstash para rate limiting (R-21).
+- [x] Revocación de sesiones JWT (R-20).
+- [x] Tests unitarios en CI (R-37); E2E con navegador pendientes.
+- [x] Observabilidad y healthcheck (R-45).
+- [x] Limpieza de dependencias y documentación (R-42, R-43, R-26).
+
+**Notas de implementación:**
+
+- **Rate limiting (R-21):** `src/lib/rate-limit.ts` mantiene la ventana deslizante en memoria y añade un backend Redis/Upstash por API REST. El bloqueo progresivo también es distribuido y las operaciones usan scripts Lua atómicos; si Redis no está configurado o falla, se registra un aviso y se usa memoria. Variables en `.env.example`.
+- **Sesiones (R-20):** ya implementado en la Fase 2 con `User.tokenVersion` y revalidación cada 5 minutos en el callback `jwt`.
+- **Pruebas (R-37):** Vitest (`vitest.config.mts`, `pnpm test`) con 46 pruebas en `src/lib/__tests__/` y un stub para `server-only`. Añadido al workflow de CI. `testsprite_tests/` sigue obsoleto y no se ejecuta.
+- **Observabilidad (R-45):** `GET /api/health` con comprobación de base de datos, logger JSON (`LOG_LEVEL`) y `src/instrumentation.ts` para `onRequestError`.
+- **Limpieza (R-42, R-43, R-26):** eliminadas dependencias sin uso, PRD actualizado al modelo real y `AUDITORIA.md` marcada como histórica.
 
 ---
 

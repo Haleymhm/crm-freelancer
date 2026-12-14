@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { createReminderSchema } from "@/lib/validations/reminder"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
+import { mutationLimiter } from "@/lib/rate-limit"
 import { listReminders, reminderSelect } from "@/lib/data/reminders"
 
 const noStoreHeaders = {
@@ -47,6 +48,14 @@ export async function POST(request: NextRequest) {
         const session = await auth()
         if (!session?.user?.id) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
+        }
+
+        const { success } = await mutationLimiter.limit(`reminder:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
         }
 
         const bodyResult = await readJsonBody(request)

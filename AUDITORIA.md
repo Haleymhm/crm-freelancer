@@ -1,5 +1,14 @@
 # Auditoría de Seguridad — CRM Freelancer (Next.js 16 / App Router)
 
+> **Estado del documento (14-dic-2026):** se conserva como evidencia histórica de la auditoría original. Varios hallazgos ya están corregidos y el código ha cambiado desde entonces; el estado actual y el roadmap viven en [`REVISION.md`](REVISION.md). No uses este archivo como checklist vigente.
+>
+> **Correcciones aplicadas desde la auditoría:**
+> - **A-01 (BOLA/IDOR en deals):** `clientId` se valida contra `userId` en `POST` y `PATCH` antes de asociarlo.
+> - **M-01/M-02:** los endpoints de deals usan Zod, limitan el payload y no devuelven errores internos.
+> - **M-03/M-04/M-05:** cabeceras y CSP con nonce, seed con contraseña obligatoria de 16 caracteres y bloqueo en producción, rate limiting y lockout en login/registro.
+> - **B-01 a B-07:** `server-only` en la capa de datos, URLs restringidas a http/https, DTOs con `Cache-Control: no-store`, proxy centralizado, `isSameOrigin` en mutaciones y transiciones de cotización centralizadas.
+> - **Endurecimiento posterior:** verificación de email y reset de contraseña con tokens de un solo uso, revocación de sesiones JWT, rate limiting distribuido opcional con Redis/Upstash, healthcheck y logs estructurados.
+
 ## 1. Resumen Ejecutivo
 
 **Puntuación global de riesgo: 6.5 / 10 (Medio-Alto)**

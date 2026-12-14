@@ -59,7 +59,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     request?.headers?.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
                 const rateKey = `${ip}:${email}`
 
-                if (loginLockout.isLocked(rateKey)) {
+                if (await loginLockout.isLockedAsync(rateKey)) {
                     throw new Error("Cuenta bloqueada temporalmente por intentos fallidos.")
                 }
 
@@ -82,18 +82,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 )
 
                 if (!user || !passwordMatch) {
-                    loginLockout.recordFailure(rateKey)
+                    await loginLockout.recordFailureAsync(rateKey)
                     throw new Error("Credenciales incorrectas")
                 }
 
                 if (requireEmailVerification && !user.emailVerified) {
-                    loginLockout.recordFailure(rateKey)
+                    await loginLockout.recordFailureAsync(rateKey)
                     throw new Error(
                         "Debes verificar tu correo electrónico antes de iniciar sesión."
                     )
                 }
 
-                loginLockout.reset(rateKey)
+                await loginLockout.resetAsync(rateKey)
 
                 return {
                     id: user.id,
