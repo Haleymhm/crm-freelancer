@@ -36,6 +36,8 @@ const securityHeaders = [
 
 const nextConfig = {
     poweredByHeader: false,
+    // @react-pdf/renderer debe ejecutarse en Node sin empaquetarse (PDF de facturas)
+    serverExternalPackages: ["@react-pdf/renderer"],
     typescript: {
         ignoreBuildErrors: false,
     },

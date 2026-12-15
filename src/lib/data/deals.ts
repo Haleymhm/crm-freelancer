@@ -10,6 +10,7 @@ import {
     serializeQuote,
     serializeReminder,
 } from "./serializers"
+import { markOverdueInvoices } from "@/lib/invoices/status"
 
 export interface ListDealsParams {
     userId: string
@@ -102,6 +103,8 @@ export async function getDealDetail(
     userId: string,
     dealId: string
 ): Promise<DealDetailDTO | null> {
+    await markOverdueInvoices(userId)
+
     const deal = await prisma.deal.findFirst({
         where: { id: dealId, userId },
         select: {
@@ -156,6 +159,7 @@ export async function getDealDetail(
                     total: true,
                     dueDate: true,
                     paidAt: true,
+                    sentAt: true,
                     notes: true,
                     createdAt: true,
                     updatedAt: true,

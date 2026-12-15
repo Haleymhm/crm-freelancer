@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { updateReminderSchema } from "@/lib/validations/reminder"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
+import { mutationLimiter } from "@/lib/rate-limit"
 
 export async function PATCH(
     request: NextRequest,
@@ -20,6 +21,14 @@ export async function PATCH(
         }
 
         const { id } = await params
+        const { success } = await mutationLimiter.limit(`reminder:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
         const bodyResult = await readJsonBody(request)
         if (!bodyResult.ok) return bodyResult.response
 
@@ -69,6 +78,14 @@ export async function DELETE(
         }
 
         const { id } = await params
+        const { success } = await mutationLimiter.limit(`reminder:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
         const deleted = await prisma.reminder.deleteMany({
             where: { id, userId: session.user.id },
         })

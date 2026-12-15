@@ -11,6 +11,7 @@ import {
     FileText,
     Receipt,
     BarChart3,
+    Mail,
     LogOut,
     Menu,
     X,
@@ -26,6 +27,7 @@ const menuItems = [
     { href: "/pipeline", label: "Seguimiento", icon: Kanban },
     { href: "/cotizaciones", label: "Cotizaciones", icon: FileText },
     { href: "/facturas", label: "Facturas", icon: Receipt },
+    { href: "/correos", label: "Correos", icon: Mail },
     { href: "/reportes", label: "Reportes", icon: BarChart3 },
 ]
 

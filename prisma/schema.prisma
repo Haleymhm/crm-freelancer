@@ -16,16 +16,19 @@ model User {
     email     String   @unique
     password  String
     name      String?
-    createdAt DateTime @default(now())
-    updatedAt DateTime @updatedAt
+    emailVerified DateTime?
+    tokenVersion  Int      @default(0)
+    createdAt     DateTime @default(now())
+    updatedAt     DateTime @updatedAt
 
-    clients           Client[]
-    deals             Deal[]
-    interactions      Interaction[]
-    reminders         Reminder[]
-    quotes            Quote[]
-    invoices          Invoice[]
-    documentSequences DocumentSequence[]
+    clients            Client[]
+    deals              Deal[]
+    interactions       Interaction[]
+    reminders          Reminder[]
+    quotes             Quote[]
+    invoices           Invoice[]
+    documentSequences  DocumentSequence[]
+    verificationTokens VerificationToken[]
 
     @@map("users")
 }
@@ -146,6 +149,7 @@ model Invoice {
     status        InvoiceStatus @default(PENDIENTE)
     dueDate       DateTime
     paidAt        DateTime?
+    sentAt        DateTime?
     notes         String?       @db.Text
     createdAt     DateTime      @default(now())
     updatedAt     DateTime      @updatedAt
@@ -232,6 +236,28 @@ model DocumentSequence {
 
     @@unique([userId, type, year])
     @@map("document_sequences")
+}
+
+// Tokens de un solo uso para verificación de email y recuperación de contraseña.
+// Solo se guarda el hash SHA-256 del token, nunca el valor en claro.
+model VerificationToken {
+    id        String                @id @default(uuid())
+    userId    String
+    tokenHash String                @unique
+    type      VerificationTokenType
+    expiresAt DateTime
+    usedAt    DateTime?
+    createdAt DateTime              @default(now())
+
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId, type])
+    @@map("verification_tokens")
+}
+
+enum VerificationTokenType {
+    EMAIL_VERIFICATION
+    PASSWORD_RESET
 }
 
 enum DocumentType {

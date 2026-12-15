@@ -18,6 +18,7 @@ import {
     User,
     Search,
     Users,
+    Mail,
 } from "lucide-react"
 import {
     Table,
@@ -334,6 +335,19 @@ export function ClientesClient({
                                         <TableCell>{client.phone || "—"}</TableCell>
                                         <TableCell className="text-right">
                                             <div className="flex items-center justify-end gap-1">
+                                                <Button
+                                                    asChild
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    title={`Enviar correo a ${client.name}`}
+                                                >
+                                                    <Link
+                                                        href={`/correos?cliente=${client.id}`}
+                                                        aria-label={`Enviar correo a ${client.name}`}
+                                                    >
+                                                        <Mail className="h-4 w-4" />
+                                                    </Link>
+                                                </Button>
                                                 <Button
                                                     type="button"
                                                     variant="ghost"

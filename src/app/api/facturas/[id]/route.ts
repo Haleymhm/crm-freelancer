@@ -3,7 +3,9 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
+import { mutationLimiter } from "@/lib/rate-limit"
 import { z } from "zod"
+import { markOverdueInvoices } from "@/lib/invoices/status"
 
 const invoiceStatusSchema = z.enum(["PENDIENTE", "PAGADA", "VENCIDA", "CANCELADA"])
 type InvoiceStatus = z.infer<typeof invoiceStatusSchema>
@@ -38,6 +40,7 @@ export async function GET(
         }
 
         const { id } = await params
+        await markOverdueInvoices(session.user.id)
         const invoice = await prisma.invoice.findFirst({
             where: { id, userId: session.user.id },
             select: {
@@ -53,6 +56,7 @@ export async function GET(
                 total: true,
                 dueDate: true,
                 paidAt: true,
+                sentAt: true,
                 notes: true,
                 createdAt: true,
                 updatedAt: true,
@@ -92,6 +96,14 @@ export async function PATCH(
         }
 
         const { id } = await params
+        const { success } = await mutationLimiter.limit(`invoice:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
         const bodyResult = await readJsonBody(request)
         if (!bodyResult.ok) return bodyResult.response
 
@@ -155,8 +167,16 @@ export async function DELETE(
         }
 
         const { id } = await params
+        const { success } = await mutationLimiter.limit(`invoice:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
         const existing = await prisma.invoice.findFirst({
-            where: { id, deal: { userId: session.user.id } },
+            where: { id, userId: session.user.id },
             select: { id: true },
         })
 

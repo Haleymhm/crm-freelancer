@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { clientSchema } from "@/lib/validations/client"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { readJsonBody } from "@/lib/http/request"
+import { mutationLimiter } from "@/lib/rate-limit"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -70,7 +72,18 @@ export async function PUT(
         }
 
         const { id } = await params
-        const parsed = clientSchema.safeParse(await request.json().catch(() => null))
+        const { success } = await mutationLimiter.limit(`client:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
+        const body = await readJsonBody(request)
+        if (!body.ok) return body.response
+
+        const parsed = clientSchema.safeParse(body.data)
         if (!parsed.success) {
             return NextResponse.json(
                 { error: "Datos inválidos", details: parsed.error.flatten() },
@@ -124,6 +137,14 @@ export async function DELETE(
         }
 
         const { id } = await params
+
+        const { success } = await mutationLimiter.limit(`client:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
 
         const client = await prisma.client.deleteMany({
             where: {

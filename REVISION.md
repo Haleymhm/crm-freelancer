@@ -287,6 +287,7 @@ Un deal en `NEGOCIACION` no pertenece a ninguna columna: no se muestra, no se pu
 #### R-10 — El estado `VENCIDA` no se actualiza automáticamente
 
 **Severidad:** media  
+**Estado:** resuelto (13-dic-2026).  
 **Ubicación:** `src/app/api/facturas/[id]/route.ts:11-16`, `src/app/api/facturas/route.ts:156`.
 
 **Problema:** una factura `PENDIENTE` con `dueDate` pasada sigue apareciendo como pendiente hasta que alguien la cambia manualmente a `VENCIDA`.
@@ -380,6 +381,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-15 — Boilerplate duplicado y hardening inconsistente en las API routes
 
 **Severidad:** media-alta  
+**Estado:** parcialmente resuelto (14-dic-2026). Todas las mutaciones de clientes, deals, cotizaciones, facturas, interacciones y recordatorios usan `readJsonBody` (límite de 1 MB) y `mutationLimiter`; auth y correo mantienen limitadores específicos. Los helpers `withAuth`/`apiError` para eliminar el boilerplate siguen pendientes.   
 **Ubicación:** `src/app/api/clientes/route.ts:70`, `src/app/api/deals/route.ts:71`, `src/app/api/cotizaciones/route.ts:132`, `src/app/api/registro/route.ts:29`, `src/app/api/facturas/route.ts:99`.
 
 **Problema:**
@@ -457,6 +459,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-19 — Registro sin verificación de email y respuesta anti-enumeración engañosa
 
 **Severidad:** alta  
+**Estado:** resuelto (13-dic-2026), con verificación opcional mediante `REQUIRE_EMAIL_VERIFICATION`.  
 **Ubicación:** `src/app/api/registro/route.ts:39-65`, `src/app/(auth)/registro/page.tsx:53-55`, `src/app/(auth)/login/page.tsx`.
 
 **Problema:** el endpoint responde 202 siempre, incluso si el email ya existe, pero **no envía ningún correo de verificación**. Alguien puede registrar el email de otra persona y bloquearla. Además, la página de login no lee `?registered=true`, así que el usuario no ve confirmación.
@@ -474,6 +477,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-20 — No hay recuperación de contraseña ni revocación de sesiones JWT
 
 **Severidad:** media-alta  
+**Estado:** resuelto (13-dic-2026).  
 **Ubicación:** `src/lib/auth.ts`.
 
 **Problema:** la estrategia es JWT. Si cambias la contraseña, los tokens existentes siguen siendo válidos hasta su expiración (8 horas). No existe flujo de reset.
@@ -490,6 +494,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-21 — Rate limiting y lockout en memoria
 
 **Severidad:** media  
+**Estado:** resuelto (14-dic-2026). `src/lib/rate-limit.ts` usa Redis/Upstash cuando existen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (o `KV_REST_API_URL`/`KV_REST_API_TOKEN`), con scripts Lua atómicos, y cae al backend en memoria si no está configurado o si Redis falla.   
 **Ubicación:** `src/lib/rate-limit.ts`.
 
 **Problema:** el limitador y el bloqueo progresivo viven en memoria. Se reinician con el proceso y no funcionan con varias instancias.
@@ -566,6 +571,7 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 #### R-26 — `AUDITORIA.md` está desactualizado
 
 **Severidad:** baja-media (documentación)  
+**Estado:** resuelto (14-dic-2026). `AUDITORIA.md` conserva la evidencia histórica con un aviso de estado y un resumen de las correcciones; la fuente vigente es este documento.   
 **Ubicación:** `AUDITORIA.md`.
 
 **Problema:** el cuerpo dice que no hay proxy, rate limiting ni cabeceras, mientras el checklist los marca como implementados. También afirma que el rate limiting global y el límite de payload están completos, pero no es así (R-15).
@@ -706,17 +712,35 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 ---
 
-#### R-37 — No hay tests y los de TestSprite están obsoletos
+#### R-37 — Pruebas automatizadas incompletas: E2E pendientes (urgente)
 
-**Ubicación:** `testsprite_tests/`.
+**Ubicación:** `testsprite_tests/`.  
+**Estado:** parcialmente resuelto (14-dic-2026). Vitest cubre numeración, transiciones, facturas vencidas, rangos de reportes, CSV, validaciones, rate limiting, permisos de correo y lectura de cuerpos; se ejecuta en CI.  
+**Pendiente urgente:** E2E con navegador (Playwright). `testsprite_tests/` sigue obsoleto y no se ejecuta.
 
-**Problema:** no hay tests unitarios, de integración ni E2E en CI. Los tests de TestSprite son de marzo, apuntan a `/contactos` y `/empresas` (rutas que ya no existen) y hablan de “módulo en desarrollo”.
+**Problema (original):** no había tests unitarios, de integración ni E2E en CI. Los tests de TestSprite son de marzo, apuntan a `/contactos` y `/empresas` (rutas que ya no existen) y hablan de “módulo en desarrollo”.
 
 **Recomendación:**
 
-- Vitest para validaciones, numeración, máquina de estados y cálculos.
-- Playwright para auth, CRUD, pipeline, cotizaciones y facturas.
+- Vitest para validaciones, numeración, máquina de estados y cálculos. ✅ hecho.
+- Playwright para auth, CRUD, pipeline, cotizaciones y facturas. ⚠️ **pendiente urgente.**
 - Eliminar o regenerar `testsprite_tests/`.
+
+**E2E pendiente (Playwright) — alcance mínimo acordado:**
+
+1. Arrancar la app real con `webServer` (`next build && next start` o `next dev`) y una base de datos de prueba (rama Neon aparte o Postgres en CI).
+2. Flujos críticos a cubrir, en este orden de valor:
+   - Login correcto y rechazo de credenciales inválidas.
+   - Crear, editar y borrar un cliente.
+   - Crear una cotización, cambiar de estado y descargar el PDF.
+   - Facturar desde una cotización (verificar que el impuesto no se duplica).
+   - Crear una factura, marcarla como enviada y comprobar `sentAt`.
+   - Exportar CSV de reportes y comprobar cabecera/contenido.
+3. Usar `getByRole`/`getByLabel` (no selectores CSS) y capturas/trace en fallo.
+4. Job de CI separado con base de datos real; mantener el job actual de `pnpm test` para unitarias.
+
+**Coste estimado:** ~1–2 h de setup + 6–8 flujos; +4–6 min de CI.  
+**Por qué es urgente:** las unitarias no detectan botones rotos, redirecciones mal puestas ni fallos de integración API↔UI↔DB; los flujos de dinero (cotización → factura → envío) no tienen hoy red de seguridad.
 
 **Esfuerzo:** alto.
 
@@ -772,6 +796,8 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-42 — Dependencias y componentes sin uso
 
+**Estado:** resuelto (14-dic-2026). Se eliminaron `@auth/prisma-adapter`, `@tanstack/react-table`, `date-fns` y `@dnd-kit/sortable`; el resto de dependencias y componentes se usa en la UI actual.
+
 **Dependencias:** `@tanstack/react-table`, `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`, `@auth/prisma-adapter`, `date-fns`, `@radix-ui/react-toast`, `@radix-ui/react-popover`, `@radix-ui/react-dropdown-menu`, `@radix-ui/react-tabs`.
 
 **Componentes UI sin uso:** `dropdown-menu.tsx`, `popover.tsx`, `tabs.tsx`, `toast` (no existe componente), entre otros.
@@ -784,7 +810,8 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-43 — `PRD.md` está desactualizado
 
-**Ubicación:** `PRD.md:36-43`.
+**Ubicación:** `PRD.md:36-43`.  
+**Estado:** resuelto (14-dic-2026). `PRD.md` describe el modelo `Client` unificado, las vistas de detalle, dnd-kit, correo/PDF y las limitaciones actuales.
 
 **Problema:** describe contactos y empresas separados, pero el código usa un `Client` unificado. También promete dnd-kit y vistas de detalle que no existen.
 
@@ -808,7 +835,8 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-45 — Falta observabilidad y healthcheck
 
-**Ubicación:** proyecto en general.
+**Ubicación:** proyecto en general.  
+**Estado:** resuelto (14-dic-2026). Nuevo `GET /api/health` (comprueba la base de datos, devuelve 200/503), logger JSON en `src/lib/logger.ts` y `src/instrumentation.ts` para errores no controlados.
 
 **Problema:** solo hay `console.error`, sin request ID, sin healthcheck y sin captura centralizada de errores.
 
@@ -974,19 +1002,65 @@ No se importan desde ninguna página.
 
 ### Fase 2 — Negocio
 
-- [ ] Envío de correos según `SEND_EMAIL.md`.
-- [ ] PDF de factura y envío.
-- [ ] Facturas vencidas automáticas (R-10).
-- [ ] Reportes con filtros de fecha y exportación CSV.
-- [ ] Verificación de email y reset de contraseña (R-19, R-20).
+> **Estado:** completada (13-dic-2026). Implementación en la rama `develop`.
+
+- [x] Envío de correos según `SEND_EMAIL.md`.
+- [x] PDF de factura y envío.
+- [x] Facturas vencidas automáticas (R-10).
+- [x] Reportes con filtros de fecha y exportación CSV.
+- [x] Verificación de email y reset de contraseña (R-19, R-20).
+
+**Notas de implementación:**
+
+- Correo: `src/lib/email.ts` (transporter SMTP perezoso, errores traducidos, `canSendFromAccount`), plantillas HTML/texto en `src/lib/email-templates.ts`, validaciones en `src/lib/validations/email.ts`. Endpoints `/api/email/test`, `/api/email/enviar`, `/api/cotizaciones/[id]/enviar` y `/api/facturas/[id]/enviar`, con rate limits de 5/10/20 por hora y registro de cada envío como `Interaction` `EMAIL`. Página `/correos` y acción rápida desde Clientes.
+- PDF: `src/components/facturas/invoice-pdf.tsx` y `src/lib/pdf.tsx` (render en servidor con `runtime = "nodejs"`). Descarga vía `/api/facturas/[id]/pdf` y `/api/cotizaciones/[id]/pdf`; el envío adjunta el PDF.
+- Vencidas: `src/lib/invoices/status.ts` sincroniza `PENDIENTE → VENCIDA` al listar/leer facturas o el detalle de un deal. La creación queda restringida a `PENDIENTE`; los cambios de estado pasan por `PATCH`.
+- Reportes: filtros `from`/`to` en la página y en las rutas de métricas; exportación CSV de deals y facturas con BOM, escape y protección contra fórmulas.
+- Cuentas: modelos `VerificationToken` (hash SHA-256, caducidad, un solo uso), `User.emailVerified`, `User.tokenVersion` e `Invoice.sentAt`. Flujos `/verificar-email`, `/recuperar` y `/restablecer`; el reset incrementa `tokenVersion` y el callback `jwt` revalida cada 5 minutos para revocar sesiones.
+- Migración: `20261213000000_fase2_email_auth`.
 
 ### Fase 3 — Robustez
 
-- [ ] Redis/Upstash para rate limiting (R-21).
-- [ ] Revocación de sesiones JWT (R-20).
-- [ ] Tests unitarios/E2E en CI (R-37).
-- [ ] Observabilidad y healthcheck (R-45).
-- [ ] Limpieza de dependencias y documentación (R-42, R-43, R-26).
+> **Estado:** completada (14-dic-2026), salvo los E2E con navegador, **pendientes y urgentes** (R-37).
+
+- [x] Redis/Upstash para rate limiting (R-21).
+- [x] Revocación de sesiones JWT (R-20).
+- [x] Tests unitarios en CI (R-37).
+- [ ] **E2E con Playwright (R-37) — pendiente urgente.**
+- [x] Observabilidad y healthcheck (R-45).
+- [x] Limpieza de dependencias y documentación (R-42, R-43, R-26).
+
+**Notas de implementación:**
+
+- **Rate limiting (R-21):** `src/lib/rate-limit.ts` mantiene la ventana deslizante en memoria y añade un backend Redis/Upstash por API REST. El bloqueo progresivo también es distribuido y las operaciones usan scripts Lua atómicos; si Redis no está configurado o falla, se registra un aviso y se usa memoria. Variables en `.env.example`.
+- **Sesiones (R-20):** ya implementado en la Fase 2 con `User.tokenVersion` y revalidación cada 5 minutos en el callback `jwt`.
+- **Pruebas (R-37):** Vitest (`vitest.config.mts`, `pnpm test`) con 46 pruebas en `src/lib/__tests__/` y un stub para `server-only`. Añadido al workflow de CI. **Pendiente urgente:** E2E con Playwright (login, CRUD de cliente, cotización → PDF, facturación sin doble impuesto, envío de factura y export CSV) con base de datos de prueba; alcance detallado en R-37. `testsprite_tests/` sigue obsoleto y no se ejecuta.
+- **Observabilidad (R-45):** `GET /api/health` con comprobación de base de datos, logger JSON (`LOG_LEVEL`) y `src/instrumentation.ts` para `onRequestError`.
+- **Limpieza (R-42, R-43, R-26):** eliminadas dependencias sin uso, PRD actualizado al modelo real y `AUDITORIA.md` marcada como histórica.
+
+### Fase 4 — Catálogo de productos (en implementación)
+
+> **Estado:** en implementación (14-dic-2026). Documentación aprobada; código, migración y pruebas pendientes.
+
+- [ ] Modelo `Product` en `prisma/schema.prisma` (`code` único por usuario, `name`, `description`, `unitPrice` neto, `taxRate` de referencia, `active`).
+- [ ] Validación Zod (`src/lib/validations/product.ts`), capa de datos (`src/lib/data/products.ts`) y `ProductDTO`.
+- [ ] API `GET/POST /api/productos`, `GET/PUT/DELETE /api/productos/[id]` y `GET /api/productos/siguiente-codigo`, con el mismo hardening que el resto (`auth`, `isSameOrigin`, `readJsonBody`, `mutationLimiter`, `no-store`).
+- [ ] Página `/productos` con búsqueda, paginación, crear/editar, archivar/reactivar y filtro de archivados; entrada en el sidebar.
+- [ ] Integración en `QuoteForm`: selector por línea, "Agregar desde catálogo" y aviso de IVA mixto.
+- [ ] Migración aditiva `20261214000000_fase4_products`.
+- [ ] Pruebas de validación de producto y generación del código sugerido.
+- [ ] Actualizar `PRD.md`, `README.md` y este documento al cerrar la fase.
+
+**Decisiones de diseño:**
+
+- **Sin stock:** no hay cantidades, almacenes, movimientos ni unidades de medida.
+- **Código obligatorio y único por usuario:** el formulario sugiere `PROD-001`, `PROD-002`… si se deja vacío; la unicidad la garantiza `@@unique([userId, code])`.
+- **Precio neto + IVA de referencia:** el formulario permite introducir precio neto o con IVA; en base de datos solo se guarda el neto y la tasa, y el bruto se deriva.
+- **Archivar en lugar de borrar:** `active = false` lo quita de los selectores sin romper el historial; se puede reactivar.
+- **IVA global en la cotización:** el `taxRate` del producto solo sugiere el IVA al añadir la primera línea; si se mezclan tasas, se aplica el IVA global y la UI avisa. No cambia el cálculo de totales, PDFs ni facturas.
+- **Snapshot en los ítems:** `items` (JSON) admite `productId` opcional, pero nombre y precio se copian y siguen siendo editables.
+
+**Fuera de alcance:** stock, almacenes, categorías, unidades de medida, imágenes, importación CSV, historial de precios y monedas múltiples.
 
 ---
 

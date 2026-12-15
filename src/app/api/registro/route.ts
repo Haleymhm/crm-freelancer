@@ -4,12 +4,17 @@ import bcrypt from "bcryptjs"
 import { z } from "zod"
 import { registerLimiter } from "@/lib/rate-limit"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { readJsonBody } from "@/lib/http/request"
+import { sendVerificationEmail } from "@/lib/auth-email"
 
 const apiRegisterSchema = z.object({
     name: z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres").max(100),
     email: z.string().trim().toLowerCase().email("Debe ser un correo electrónico válido").max(254),
     password: z.string().min(12, "La contraseña debe tener al menos 12 caracteres").max(128),
 })
+
+const genericMessage =
+    "Si el correo es válido, el registro se completará correctamente. Revisa tu bandeja de entrada."
 
 export async function POST(request: NextRequest) {
     try {
@@ -26,7 +31,10 @@ export async function POST(request: NextRequest) {
             )
         }
 
-        const parsed = apiRegisterSchema.safeParse(await request.json().catch(() => null))
+        const bodyResult = await readJsonBody(request)
+        if (!bodyResult.ok) return bodyResult.response
+
+        const parsed = apiRegisterSchema.safeParse(bodyResult.data)
         if (!parsed.success) {
             return NextResponse.json(
                 { error: "Datos de registro inválidos", details: parsed.error.flatten() },
@@ -43,28 +51,34 @@ export async function POST(request: NextRequest) {
 
         // Respuesta genérica para evitar enumeración de correos
         if (existingUser) {
-            return NextResponse.json(
-                { message: "Si el correo es válido, el registro se completará correctamente" },
-                { status: 202 }
-            )
+            return NextResponse.json({ message: genericMessage }, { status: 202 })
         }
 
         const hashedPassword = await bcrypt.hash(password, 12)
 
-        await prisma.user.create({
+        const user = await prisma.user.create({
             data: {
                 name,
                 email,
                 password: hashedPassword,
             },
+            select: { id: true, email: true, name: true },
         })
 
-        return NextResponse.json(
-            { message: "Si el correo es válido, el registro se completará correctamente" },
-            { status: 202 }
-        )
+        // El registro nunca falla si el correo no está configurado o el envío
+        // falla: la cuenta queda creada y la verificación es opcional por defecto.
+        try {
+            await sendVerificationEmail(user)
+        } catch (error) {
+            console.error("verification_email_failed", {
+                userId: user.id,
+                code: (error as { name?: string })?.name,
+            })
+        }
+
+        return NextResponse.json({ message: genericMessage }, { status: 202 })
     } catch (error) {
-        console.error("Error creating user:", error)
+        console.error("register_failed", error)
         return NextResponse.json(
             { error: "Error al crear el usuario" },
             { status: 500 }

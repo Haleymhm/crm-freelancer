@@ -156,6 +156,7 @@ export interface RawInvoiceRow {
     total: DecimalLike
     dueDate: Date
     paidAt: Date | null
+    sentAt: Date | null
     notes: string | null
     createdAt: Date
     updatedAt: Date
@@ -180,6 +181,7 @@ export function serializeInvoice(row: RawInvoiceRow): InvoiceDTO {
         total: toNumber(row.total),
         dueDate: toIso(row.dueDate),
         paidAt: toNullableIso(row.paidAt),
+        sentAt: toNullableIso(row.sentAt),
         notes: row.notes,
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),

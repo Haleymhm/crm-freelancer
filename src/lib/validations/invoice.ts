@@ -19,7 +19,9 @@ export const createInvoiceSchema = z.object({
     taxRate: z.number().finite().min(0).max(100).optional().default(16),
     dueDate: isoDateSchema,
     notes: z.string().trim().max(5000).optional().or(z.literal("")),
-    status: z.enum(["PENDIENTE", "PAGADA", "VENCIDA", "CANCELADA"]).optional().default("PENDIENTE"),
+    // Las facturas solo pueden crearse pendientes; el paso a PAGADA/VENCIDA/
+    // CANCELADA se hace con PATCH y transiciones validadas (R-10).
+    status: z.literal("PENDIENTE").optional().default("PENDIENTE"),
 })
 
 export const updateInvoiceSchema = createInvoiceSchema.partial()

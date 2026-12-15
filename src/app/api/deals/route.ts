@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { createDealSchema, dealStageSchema } from "@/lib/validations/deal"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { readJsonBody } from "@/lib/http/request"
+import { mutationLimiter } from "@/lib/rate-limit"
 import { listDeals } from "@/lib/data/deals"
 
 const noStoreHeaders = {
@@ -47,7 +49,18 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const parsed = createDealSchema.safeParse(await request.json().catch(() => null))
+        const { success } = await mutationLimiter.limit(`deal:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
+        const body = await readJsonBody(request)
+        if (!body.ok) return body.response
+
+        const parsed = createDealSchema.safeParse(body.data)
         if (!parsed.success) {
             return NextResponse.json(
                 { error: "Datos inválidos", details: parsed.error.flatten() },

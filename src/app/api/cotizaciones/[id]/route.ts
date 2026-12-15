@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { updateQuoteSchema } from "@/lib/validations/quote"
 import { isSameOrigin } from "@/lib/http/same-origin"
+import { readJsonBody } from "@/lib/http/request"
+import { mutationLimiter } from "@/lib/rate-limit"
 import {
     isAllowedQuoteTransition,
     QUOTE_STATUSES,
@@ -121,7 +123,18 @@ export async function PUT(
             )
         }
 
-        const parsed = updateQuoteSchema.safeParse(await request.json().catch(() => null))
+        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
+        const body = await readJsonBody(request)
+        if (!body.ok) return body.response
+
+        const parsed = updateQuoteSchema.safeParse(body.data)
         if (!parsed.success) {
             return NextResponse.json(
                 { error: "Datos inválidos", details: parsed.error.flatten() },
@@ -185,7 +198,19 @@ export async function PATCH(
         }
 
         const { id } = await params
-        const body = (await request.json().catch(() => null)) as { status?: string } | null
+
+        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
+            )
+        }
+
+        const bodyResult = await readJsonBody(request)
+        if (!bodyResult.ok) return bodyResult.response
+
+        const body = bodyResult.data as { status?: string } | null
         const status = body?.status
 
         if (!status || !QUOTE_STATUSES.includes(status as QuoteStatus)) {
@@ -271,6 +296,14 @@ export async function DELETE(
             return NextResponse.json(
                 { error: "Solo se pueden eliminar cotizaciones en estado BORRADOR" },
                 { status: 403 }
+            )
+        }
+
+        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        if (!success) {
+            return NextResponse.json(
+                { error: "Demasiadas solicitudes. Intenta más tarde." },
+                { status: 429 }
             )
         }
 

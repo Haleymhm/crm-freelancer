@@ -1,5 +1,5 @@
 import "server-only"
-import type { Prisma } from "@prisma/client"
+import type { InteractionType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import type { InteractionDTO, PaginatedResult } from "@/types/crm"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "./pagination"
@@ -22,6 +22,7 @@ export interface ListInteractionsParams {
     userId: string
     clientId?: string | null
     dealId?: string | null
+    type?: InteractionType | null
     search?: string | null
     cursor?: string | null
     limit?: string | number | null
@@ -31,6 +32,7 @@ export async function listInteractions({
     userId,
     clientId,
     dealId,
+    type,
     search,
     cursor,
     limit,
@@ -43,6 +45,7 @@ export async function listInteractions({
         userId,
         ...(clientId && { clientId }),
         ...(dealId && { dealId }),
+        ...(type && { type }),
         ...(trimmedSearch && {
             OR: [
                 { subject: { contains: trimmedSearch, mode: "insensitive" } },

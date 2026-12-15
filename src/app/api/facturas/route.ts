@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
         )
     }
 
-    const { dealId, quoteId, items, taxRate, dueDate, notes, status } = parsed.data
+    const { dealId, quoteId, items, taxRate, dueDate, notes } = parsed.data
 
     const deal = await prisma.deal.findFirst({
         where: { id: dealId, userId: session.user.id },
@@ -123,9 +123,9 @@ export async function POST(request: NextRequest) {
                         tax,
                         taxRate: rate,
                         total,
-                        status,
+                        status: "PENDIENTE",
                         dueDate: new Date(`${dueDate}T12:00:00Z`),
-                        paidAt: status === "PAGADA" ? new Date() : null,
+                        paidAt: null,
                         notes: notes || null,
                     },
                     select: invoiceSelect,

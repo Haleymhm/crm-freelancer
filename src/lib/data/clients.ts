@@ -148,6 +148,7 @@ export async function getClientDetail(
                 total: true,
                 dueDate: true,
                 paidAt: true,
+                sentAt: true,
                 notes: true,
                 createdAt: true,
                 updatedAt: true,

@@ -52,8 +52,7 @@ export default function RegistroPage() {
             }
 
             router.push("/login?registered=true")
-        } catch (error) {
-            
+        } catch {
             setError("Error al crear la cuenta")
         } finally {
             setLoading(false)

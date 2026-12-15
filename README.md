@@ -8,9 +8,12 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Gestión Unificada de Clientes (`/clientes`):** Registro único para **Personas** y **Empresas** (RUT/RUN/DNI, email, teléfono, persona de contacto en empresas, sitio web, dirección y notas), con filtro por tipo y búsqueda.
 - **Pipeline de Ventas Kanban (`/pipeline`):** Tablero visual interactivo con etapas (`PROSPECTO`, `CONTACTADO`, `PROPUESTA_ENVIADA`, `NEGOCIACION`, `CERRADO_GANADO`, `CERRADO_PERDIDO`).
 - **Cotizaciones y Propuestas (`/cotizaciones`):** Creación con líneas de servicio, cálculo de impuestos en servidor, máquina de estados (`BORRADOR` → `ENVIADA` / `RECHAZADA` → `ACEPTADA`), sincronización automática con el Deal y exportación a PDF.
-- **Facturación (`/facturas`):** Generación de facturas desde deals o cotizaciones, control de estados (`PENDIENTE`, `PAGADA`, `VENCIDA`, `CANCELADA`).
+- **Facturación (`/facturas`):** Generación de facturas desde deals o cotizaciones, control de estados (`PENDIENTE`, `PAGADA`, `VENCIDA`, `CANCELADA`), marcado automático de vencidas y PDF descargable.
+- **Catálogo de Productos (`/productos`) — Fase 4, en implementación:** productos y servicios **sin control de stock**, con código único por usuario, nombre, descripción, precio neto e IVA de referencia. Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
+- **Correos (`/correos`):** Envío de cotizaciones y facturas en PDF por Gmail SMTP, compositor de correos manuales y registro automático de cada envío como interacción `EMAIL`.
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
-- **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa.
+- **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
+- **Cuentas:** Registro con verificación de email opcional, recuperación de contraseña con token de un solo uso y revocación de sesiones JWT al cambiar la contraseña.
 
 ## 🛠️ Stack Tecnológico
 
@@ -32,16 +35,26 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - `GET/POST /api/deals`, `PATCH/DELETE /api/deals/[id]` — Gestión de oportunidades y etapas.
 - `GET/POST /api/cotizaciones`, `GET/PUT/PATCH/DELETE /api/cotizaciones/[id]` — Cotizaciones y transiciones de estado.
 - `GET/POST /api/facturas`, `GET/PATCH/DELETE /api/facturas/[id]` — Facturas y transiciones de estado.
+- `GET/POST /api/productos`, `GET/PUT/DELETE /api/productos/[id]`, `GET /api/productos/siguiente-codigo` — Catálogo de productos sin stock (Fase 4, en implementación).
 - `GET/POST /api/interacciones`, `DELETE /api/interacciones/[id]` — Historial de interacciones.
 - `GET/POST /api/recordatorios`, `PATCH/DELETE /api/recordatorios/[id]` — Recordatorios de seguimiento.
-- `GET /api/reportes/revenue`, `/api/reportes/conversion`, `/api/reportes/stages` — Métricas de reportes.
+- `GET /api/reportes/revenue`, `/api/reportes/conversion`, `/api/reportes/stages` — Métricas de reportes (aceptan `from` y `to` en formato `YYYY-MM-DD`).
+- `GET /api/reportes/export?type=deals|invoices` — Exportación CSV con el mismo rango de fechas.
+- `POST /api/auth/solicitar-reset`, `POST /api/auth/restablecer` — Recuperación de contraseña con token de un solo uso.
+- `POST /api/auth/verificar-email` — Verificación de correo con token de un solo uso.
+- `POST /api/email/test`, `POST /api/email/enviar` — Prueba SMTP y envío manual (solo la cuenta configurada).
+- `POST /api/cotizaciones/[id]/enviar`, `POST /api/facturas/[id]/enviar` — Envío por correo con PDF adjunto.
+- `GET /api/cotizaciones/[id]/pdf`, `GET /api/facturas/[id]/pdf` — Descarga del PDF generado en servidor.
+- `GET /api/health` — Healthcheck público: comprueba la base de datos y devuelve `200` o `503` con latencia y uptime.
 
 ## 🔒 Seguridad y Hardening
 
 - **Cabeceras y CSP:** Configuradas en `next.config.js` (`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `CORP`, HSTS, `poweredByHeader: false`) y CSP estricta con `nonce` por petición en `src/proxy.ts`.
 - **Sesión y Cookies:** Cookies `HttpOnly`, `SameSite=Lax`, `Secure` en producción (prefijo `__Host-`), `maxAge` de 8 horas y validación obligatoria de `AUTH_SECRET` (>= 32 caracteres) en producción.
-- **Aislamiento servidor-cliente:** Uso de `server-only` en la capa de acceso a datos (`prisma`, `auth`, `dashboard-data`, `rate-limit`, helpers HTTP).
-- **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, `pnpm audit --prod`, verificación de cabeceras con `curl -I`) y [`.github/dependabot.yml`](.github/dependabot.yml).
+- **Aislamiento servidor-cliente:** Uso de `server-only` en la capa de acceso a datos (`prisma`, `auth`, `dashboard-data`, `rate-limit`, `email`, helpers HTTP).
+- **Correo y tokens:** Credenciales SMTP solo en servidor, envío restringido a `GMAIL_USER`/`EMAIL_ALLOWED_USERS`, tokens de verificación y reset guardados como hash SHA-256 con caducidad y un solo uso.
+- **Rate limiting:** ventana deslizante por IP/usuario y bloqueo progresivo en login. Usa Redis/Upstash si se definen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (recomendado en producción multi-instancia) y cae a memoria del proceso si no está configurado o Redis falla.
+- **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, pruebas con Vitest, `pnpm audit --prod`, verificación de cabeceras con `curl -I`) y [`.github/dependabot.yml`](.github/dependabot.yml).
 
 ## 📋 Requisitos Previos
 
@@ -96,15 +109,58 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 
    Disponible en [http://localhost:3000](http://localhost:3000).
 
+## ✉️ Configuración de correo (Gmail SMTP)
+
+El envío usa una cuenta personal de Gmail con **contraseña de aplicación** (requiere verificación en 2 pasos). No se necesita proveedor transaccional ni dominio propio.
+
+1. Activa la verificación en 2 pasos en tu cuenta de Google.
+2. Entra en **Seguridad → Contraseñas de aplicaciones** y crea una para `CRM Freelancer`.
+3. Copia los 16 caracteres (sin espacios) en `.env`:
+
+```env
+GMAIL_USER="tu@gmail.com"
+GMAIL_APP_PASSWORD="abcdefghijklmnop"
+EMAIL_FROM_NAME="Tu Nombre"
+# Opcional: lista separada por comas. Si no se define, solo GMAIL_USER puede enviar.
+EMAIL_ALLOWED_USERS="tu@gmail.com"
+# URL pública usada en los enlaces de verificación y reset
+APP_URL="http://localhost:3000"
+```
+
+- Solo la cuenta configurada (o las incluidas en `EMAIL_ALLOWED_USERS`) puede enviar correos.
+- El compositor, el envío de documentos y el botón de prueba están en `/correos`.
+- La verificación de email es opcional; para exigirla al iniciar sesión define `REQUIRE_EMAIL_VERIFICATION="true"` (no la actives hasta verificar tu propia cuenta).
+- Si el SMTP no está configurado, la app funciona igual y `/correos` muestra un aviso; el registro y el reset simplemente no envían correo.
+- Límite de Gmail: ~500 destinatarios/día en cuentas gratuitas. No sirve para campañas masivas.
+- Si el hosting bloquea SMTP saliente (puertos 465/587), habría que migrar a Gmail API con OAuth2.
+
 ## 📜 Scripts Disponibles
 
 - `pnpm run dev`: Inicia el servidor de desarrollo (Next.js + Turbopack).
 - `pnpm run build`: Genera el build de producción.
 - `pnpm run start`: Inicia el servidor de producción.
 - `pnpm run lint`: Ejecuta ESLint.
+- `pnpm test`: Ejecuta las pruebas unitarias con Vitest.
+- `pnpm run test:watch`: Vitest en modo watch durante el desarrollo.
 - `pnpm exec tsc --noEmit`: Verifica tipos con TypeScript.
 - `pnpm run seed`: Carga datos de ejemplo (idempotente, solo desarrollo).
 - `pnpm run postinstall`: Ejecuta `prisma generate`.
+
+## 🧪 Pruebas
+
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo y lectura de cuerpos HTTP. La Fase 4 añadirá pruebas de validación de productos y de generación del código sugerido.
+
+```bash
+pnpm test
+```
+
+Se ejecutan también en CI en cada push y pull request. La configuración está en `vitest.config.mts`.
+
+## 📈 Observabilidad
+
+- `GET /api/health` responde `200` con `{ status: "ok", database: "up", latencyMs, uptimeSeconds }` o `503` si la base de datos no responde.
+- Los logs son JSON de una línea (`src/lib/logger.ts`) con `level`, `message`, `timestamp` y contexto. Ajusta el nivel con `LOG_LEVEL` (`debug`, `info`, `warn`, `error`).
+- `src/instrumentation.ts` registra los errores no controlados con su ruta y `x-request-id`.
 
 ## 🗄️ Migraciones de base de datos
 
@@ -119,6 +175,10 @@ pnpm exec prisma migrate deploy
 ```
 
 Para revisar el estado: `pnpm exec prisma migrate status`. Si la base ya existía antes de tener migraciones, marca la inicial como aplicada con `prisma migrate resolve --applied 20261211000000_init`.
+
+La migración `20261213000000_fase2_email_auth` añade `users.emailVerified`, `users.tokenVersion`, `invoices.sentAt` y la tabla `verification_tokens`.
+
+La Fase 4 (en implementación) añadirá la migración `20261214000000_fase4_products` con la tabla `products`; es aditiva y no modifica `quotes` ni `invoices`.
 
 ## 🤝 Reglas de Contribución y Codificación
 

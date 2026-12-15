@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import type { InvoiceDTO, PaginatedResult } from "@/types/crm"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "./pagination"
 import { serializeInvoice } from "./serializers"
+import { markOverdueInvoices } from "@/lib/invoices/status"
 
 export const invoiceSelect = {
     id: true,
@@ -18,6 +19,7 @@ export const invoiceSelect = {
     total: true,
     dueDate: true,
     paidAt: true,
+    sentAt: true,
     notes: true,
     createdAt: true,
     updatedAt: true,
@@ -47,6 +49,8 @@ export async function listInvoices({
     cursor,
     limit,
 }: ListInvoicesParams): Promise<PaginatedResult<InvoiceDTO>> {
+    await markOverdueInvoices(userId)
+
     const take = normalizeLimit(limit, 20, 100)
     const validCursor = normalizeCursor(cursor)
     const trimmedSearch = search?.trim()
