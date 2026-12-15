@@ -1,0 +1,38 @@
+export const E2E_TEST_USER = {
+    email: "e2e.user@example.invalid",
+    password: "E2E-Test-Password-2026!",
+    name: "Usuario E2E",
+} as const
+
+export const E2E_BASELINE_CLIENT = {
+    id: "e2e-client-baseline",
+    name: "Cliente Base E2E",
+    email: "cliente.base.e2e@example.invalid",
+} as const
+
+export const E2E_BASELINE_DEAL = {
+    id: "e2e-deal-baseline",
+    title: "Proyecto Base E2E",
+    value: 1000,
+} as const
+
+export const E2E_BASELINE_INVOICE = {
+    id: "e2e-invoice-baseline",
+    invoiceNumber: "FAC-E2E-BASE",
+    subtotal: 100,
+    tax: 16,
+    total: 116,
+} as const
+
+export function futureIsoDate(): string {
+    const date = new Date()
+    date.setUTCDate(date.getUTCDate() + 30)
+    return date.toISOString().slice(0, 10)
+}
+
+export function formatUsd(amount: number): string {
+    return new Intl.NumberFormat("es-ES", {
+        style: "currency",
+        currency: "USD",
+    }).format(amount)
+}

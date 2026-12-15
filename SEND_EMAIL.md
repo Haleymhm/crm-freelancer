@@ -1,6 +1,6 @@
 # Plan: envío de correos con Gmail desde el CRM
 
-> Estado: **pendiente de implementación**
+> Estado: **implementado en la Fase 2 (13-dic-2026)**
 > Fecha: 2026-11-26
 > Alcance: envío de cotizaciones y facturas en PDF, compositor de correos manuales y registro de envíos como interacciones.
 

@@ -13,6 +13,10 @@
         "lint": "eslint .",
         "test": "vitest run",
         "test:watch": "vitest",
+        "test:e2e": "pnpm run build && playwright test",
+        "test:e2e:ui": "pnpm run build && playwright test --ui",
+        "test:e2e:install": "playwright install chromium ffmpeg",
+        "test:e2e:report": "playwright show-report",
         "postinstall": "prisma generate",
         "seed": "tsx --env-file-if-exists=.env prisma/seed.ts"
     },
@@ -50,6 +54,7 @@
         "zod": "^3.25.76"
     },
     "devDependencies": {
+        "@playwright/test": "^1.66.0",
         "@types/bcryptjs": "^2.4.6",
         "@types/node": "^26.6.6",
         "@types/nodemailer": "^8.0.2",

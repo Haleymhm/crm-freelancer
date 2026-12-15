@@ -19,6 +19,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 
 - **Framework:** [Next.js 16.4.6](https://nextjs.org/) (App Router, Turbopack, `src/proxy.ts`)
 - **UI & Librerías:** React 19, [Tailwind CSS](https://tailwindcss.com/), [Shadcn UI](https://ui.shadcn.com/), [Recharts](https://recharts.org/), [@react-pdf/renderer](https://react-pdf.org/), [dnd-kit](https://dndkit.com/)
+- **Pruebas E2E:** [Playwright](https://playwright.dev/) 1.66 sobre Chromium
 - **Lenguaje:** [TypeScript](https://www.typescriptlang.org/) (Strict Mode)
 - **Formularios y Validación:** [React Hook Form](https://react-hook-form.com/) + [Zod](https://zod.dev/)
 - **Base de Datos y ORM:** PostgreSQL + [Prisma 6](https://www.prisma.io/)
@@ -54,7 +55,7 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - **Aislamiento servidor-cliente:** Uso de `server-only` en la capa de acceso a datos (`prisma`, `auth`, `dashboard-data`, `rate-limit`, `email`, helpers HTTP).
 - **Correo y tokens:** Credenciales SMTP solo en servidor, envío restringido a `GMAIL_USER`/`EMAIL_ALLOWED_USERS`, tokens de verificación y reset guardados como hash SHA-256 con caducidad y un solo uso.
 - **Rate limiting:** ventana deslizante por IP/usuario y bloqueo progresivo en login. Usa Redis/Upstash si se definen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (recomendado en producción multi-instancia) y cae a memoria del proceso si no está configurado o Redis falla.
-- **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, pruebas con Vitest, `pnpm audit --prod`, verificación de cabeceras con `curl -I`) y [`.github/dependabot.yml`](.github/dependabot.yml).
+- **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, Vitest, `pnpm audit --prod`, verificación de cabeceras y un job E2E separado con PostgreSQL + Playwright) y [`.github/dependabot.yml`](.github/dependabot.yml).
 
 ## 📋 Requisitos Previos
 
@@ -142,19 +143,49 @@ APP_URL="http://localhost:3000"
 - `pnpm run lint`: Ejecuta ESLint.
 - `pnpm test`: Ejecuta las pruebas unitarias con Vitest.
 - `pnpm run test:watch`: Vitest en modo watch durante el desarrollo.
+- `pnpm run test:e2e`: Compila la aplicación y ejecuta la suite E2E de Playwright.
+- `pnpm run test:e2e:ui`: Abre el modo interactivo de Playwright.
+- `pnpm run test:e2e:install`: Instala Chromium y FFmpeg para los diagnósticos.
+- `pnpm run test:e2e:report`: Abre el último informe HTML de Playwright.
 - `pnpm exec tsc --noEmit`: Verifica tipos con TypeScript.
 - `pnpm run seed`: Carga datos de ejemplo (idempotente, solo desarrollo).
 - `pnpm run postinstall`: Ejecuta `prisma generate`.
 
 ## 🧪 Pruebas
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP y catálogo de productos. La suite actual contiene **54 pruebas** e incluye validación de productos, conversión de precios y generación del código sugerido.
+### Unitarias e integración
+
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP y catálogo de productos. La suite actual contiene **55 pruebas**.
 
 ```bash
 pnpm test
 ```
 
 Se ejecutan también en CI en cada push y pull request. La configuración está en `vitest.config.mts`.
+
+### E2E con Playwright
+
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **7 flujos**:
+
+- login válido e inválido;
+- crear, editar y eliminar clientes;
+- crear una cotización, cambiar su estado y descargar el PDF;
+- facturar desde una cotización sin duplicar el impuesto;
+- crear y enviar una factura, comprobando `sentAt`;
+- exportar deals y facturas a CSV y validar cabecera y contenido.
+
+```bash
+# Instala el navegador una vez
+pnpm run test:e2e:install
+
+# E2E_DATABASE_URL debe apuntar a una base o schema aislado
+E2E_DATABASE_URL="postgresql://user:password@localhost:5432/crm_e2e?schema=public" \
+  pnpm run test:e2e
+```
+
+`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea un usuario/cliente/deal de prueba y lo elimina al terminar. El transporte SMTP se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`; Playwright configura ambas variables en su servidor web.
+
+En fallos se guardan captura, vídeo y trace en `test-results/`, además de un informe HTML en `playwright-report/`. En CI se ejecutan en un job separado con PostgreSQL 16 como servicio y se suben los diagnósticos cuando el job falla.
 
 ## 📈 Observabilidad
 

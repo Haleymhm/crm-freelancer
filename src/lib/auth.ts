@@ -4,6 +4,7 @@ import Credentials from "next-auth/providers/credentials"
 import { prisma } from "@/lib/prisma"
 import bcrypt from "bcryptjs"
 import { loginLimiter, loginLockout } from "@/lib/rate-limit"
+import { isE2eMode } from "@/lib/e2e-mode"
 
 const authSecret = process.env.AUTH_SECRET
 if (process.env.NODE_ENV === "production" && (!authSecret || authSecret.length < 32)) {
@@ -59,13 +60,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     request?.headers?.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
                 const rateKey = `${ip}:${email}`
 
-                if (await loginLockout.isLockedAsync(rateKey)) {
-                    throw new Error("Cuenta bloqueada temporalmente por intentos fallidos.")
-                }
+                if (!isE2eMode()) {
+                    if (await loginLockout.isLockedAsync(rateKey)) {
+                        throw new Error(
+                            "Cuenta bloqueada temporalmente por intentos fallidos."
+                        )
+                    }
 
-                const { success } = await loginLimiter.limit(rateKey)
-                if (!success) {
-                    throw new Error("Demasiados intentos. Intenta más tarde.")
+                    const { success } = await loginLimiter.limit(rateKey)
+                    if (!success) {
+                        throw new Error("Demasiados intentos. Intenta más tarde.")
+                    }
                 }
 
                 if (!email || !password) {
@@ -82,7 +87,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 )
 
                 if (!user || !passwordMatch) {
-                    await loginLockout.recordFailureAsync(rateKey)
+                    if (!isE2eMode()) {
+                        await loginLockout.recordFailureAsync(rateKey)
+                    }
                     throw new Error("Credenciales incorrectas")
                 }
 
@@ -93,7 +100,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     )
                 }
 
-                await loginLockout.resetAsync(rateKey)
+                if (!isE2eMode()) {
+                    await loginLockout.resetAsync(rateKey)
+                }
 
                 return {
                     id: user.id,

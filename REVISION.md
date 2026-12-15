@@ -1,11 +1,11 @@
 # Revisión técnica — CRM Freelancer
 
-> **Fecha:** 11 de diciembre de 2026  
-> **Rama revisada:** `feature/email-send`  
-> **Último commit:** `43db29f send email`  
-> **Alcance:** revisión estática del código, configuración, esquema Prisma, API routes, UI, CI y documentación.  
-> **Estado del árbol al iniciar:** limpio (`git status` sin cambios).  
-> **Cambios realizados durante la revisión:** ninguno sobre el código. Solo se arrancó `next dev` para verificar CSP/nonce y se eliminó el `AGENTS.md` autogenerado por Next.
+> **Fecha de la revisión inicial:** 11 de diciembre de 2026
+> **Última actualización:** 15 de diciembre de 2026
+> **Rama actual:** `develop` (Fase 4 en `88a16aa`; R-37 cerrado el 15-dic-2026)
+> **Alcance:** revisión estática del código, configuración, esquema Prisma, API routes, UI, CI y documentación, seguida de la implementación por fases del roadmap.
+> **Estado del árbol al iniciar:** limpio (`git status` sin cambios).
+> **Cambios realizados durante la revisión inicial:** ninguno sobre el código. Solo se arrancó `next dev` para verificar CSP/nonce y se eliminó el `AGENTS.md` autogenerado por Next.
 
 ---
 
@@ -714,33 +714,37 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-37 — Pruebas automatizadas incompletas: E2E pendientes (urgente)
 
-**Ubicación:** `testsprite_tests/`.  
-**Estado:** parcialmente resuelto (14-dic-2026). Vitest cubre numeración, transiciones, facturas vencidas, rangos de reportes, CSV, validaciones, rate limiting, permisos de correo y lectura de cuerpos; se ejecuta en CI.  
-**Pendiente urgente:** E2E con navegador (Playwright). `testsprite_tests/` sigue obsoleto y no se ejecuta.
+**Ubicación:** `e2e/`, `playwright.config.ts` y `.github/workflows/ci.yml`.
+**Estado:** resuelto (15-dic-2026). Vitest cubre numeración, transiciones, facturas vencidas, rangos de reportes, CSV, validaciones, rate limiting, permisos de correo y lectura de cuerpos; se ejecuta en CI. Playwright ejecuta 7 pruebas E2E contra la aplicación real en modo producción con base de datos aislada, y `testsprite_tests/` fue eliminado.
 
 **Problema (original):** no había tests unitarios, de integración ni E2E en CI. Los tests de TestSprite son de marzo, apuntan a `/contactos` y `/empresas` (rutas que ya no existen) y hablan de “módulo en desarrollo”.
 
 **Recomendación:**
 
-- Vitest para validaciones, numeración, máquina de estados y cálculos. ✅ hecho.
-- Playwright para auth, CRUD, pipeline, cotizaciones y facturas. ⚠️ **pendiente urgente.**
-- Eliminar o regenerar `testsprite_tests/`.
+- Vitest para validaciones, numeración, máquina de estados y cálculos. ✅ hecho (55 pruebas).
+- Playwright para auth, CRUD, cotizaciones, facturas y reportes. ✅ hecho (7 pruebas E2E y job de CI separado).
+- Eliminar o regenerar `testsprite_tests/`. ✅ eliminado.
 
-**E2E pendiente (Playwright) — alcance mínimo acordado:**
+**E2E (Playwright) — alcance mínimo acordado y seams:**
 
-1. Arrancar la app real con `webServer` (`next build && next start` o `next dev`) y una base de datos de prueba (rama Neon aparte o Postgres en CI).
-2. Flujos críticos a cubrir, en este orden de valor:
-   - Login correcto y rechazo de credenciales inválidas.
-   - Crear, editar y borrar un cliente.
-   - Crear una cotización, cambiar de estado y descargar el PDF.
-   - Facturar desde una cotización (verificar que el impuesto no se duplica).
-   - Crear una factura, marcarla como enviada y comprobar `sentAt`.
-   - Exportar CSV de reportes y comprobar cabecera/contenido.
-3. Usar `getByRole`/`getByLabel` (no selectores CSS) y capturas/trace en fallo.
-4. Job de CI separado con base de datos real; mantener el job actual de `pnpm test` para unitarias.
+1. **Aplicación real:** `webServer` inicia Next.js en modo producción contra una base de datos aislada de pruebas. En CI se usa PostgreSQL como servicio; localmente se exige `E2E_DATABASE_URL` explícita para evitar operar sobre la base principal.
+2. **Login correcto y rechazo de credenciales inválidas:** seam público `/login` → sesión → `/`.
+3. **CRUD de cliente:** seam público `/clientes`; crear, editar y eliminar mediante controles accesibles visibles.
+4. **Cotización:** seam público `/cotizaciones`; crear, cambiar `BORRADOR → ENVIADA` y descargar un PDF válido.
+5. **Facturación:** seam público `/facturas`; crear desde cotización sin duplicar impuesto (comprobando en API que persiste `subtotal`, `tax`, `taxRate` y `total`), crear una factura independiente, enviarla y comprobar `sentAt`.
+6. **Reportes:** seam público `/reportes` + descarga; comprobar cabecera y contenido CSV.
+7. **Localizadores:** `getByRole`/`getByLabel` (sin selectores CSS) y capturas, vídeo y trace en fallo.
+8. **CI:** job separado con PostgreSQL real; el job actual de `pnpm test` se mantiene para unitarias. El transporte SMTP de E2E es simulado y solo se habilita con `E2E=true` y `EMAIL_TRANSPORT=mock`.
 
-**Coste estimado:** ~1–2 h de setup + 6–8 flujos; +4–6 min de CI.  
-**Por qué es urgente:** las unitarias no detectan botones rotos, redirecciones mal puestas ni fallos de integración API↔UI↔DB; los flujos de dinero (cotización → factura → envío) no tienen hoy red de seguridad.
+**Implementación (15-dic-2026):**
+
+- `playwright.config.ts`: `webServer` arranca `next start` en modo producción, `E2E_DATABASE_URL` es obligatoria, un worker, y captura/vídeo/trace solo en fallo.
+- `e2e/`: setup que aplica migraciones y crea usuario/cliente/deal/factura base; teardown que elimina el usuario E2E en cascada; 7 pruebas en `auth`, `clientes`, `cotizaciones`, `facturas` y `reportes`.
+- `src/lib/e2e-mode.ts`, `src/lib/email.ts` y `src/lib/auth.ts`: SMTP simulado y omisión del rate limiting de login solo con `E2E=true` + `EMAIL_TRANSPORT=mock`.
+- CI: job `e2e` separado con PostgreSQL 16, Chromium y subida de diagnósticos al fallar.
+- Verificación: `pnpm run test:e2e` superó **7/7** pruebas contra el schema aislado `crm_e2e` en Neon; Vitest **55/55**, `tsc`, `lint` y `build` correctos.
+
+**Por qué era urgente:** las unitarias no detectan botones rotos, redirecciones mal puestas ni fallos de integración API↔UI↔DB; los flujos de dinero (cotización → factura → envío) no tenían red de seguridad.
 
 **Esfuerzo:** alto.
 
@@ -796,7 +800,7 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 #### R-42 — Dependencias y componentes sin uso
 
-**Estado:** resuelto (14-dic-2026). Se eliminaron `@auth/prisma-adapter`, `@tanstack/react-table`, `date-fns` y `@dnd-kit/sortable`; el resto de dependencias y componentes se usa en la UI actual.
+**Estado:** parcialmente resuelto (15-dic-2026). Se eliminaron `@auth/prisma-adapter`, `@tanstack/react-table`, `date-fns` y `@dnd-kit/sortable`; queda sin uso `@radix-ui/react-popover` (y `src/components/ui/popover.tsx`).
 
 **Dependencias:** `@tanstack/react-table`, `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`, `@auth/prisma-adapter`, `date-fns`, `@radix-ui/react-toast`, `@radix-ui/react-popover`, `@radix-ui/react-dropdown-menu`, `@radix-ui/react-tabs`.
 
@@ -811,7 +815,7 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 #### R-43 — `PRD.md` está desactualizado
 
 **Ubicación:** `PRD.md:36-43`.  
-**Estado:** resuelto (14-dic-2026). `PRD.md` describe el modelo `Client` unificado, las vistas de detalle, dnd-kit, correo/PDF y las limitaciones actuales.
+**Estado:** resuelto (14-dic-2026; actualizado 15-dic-2026). `PRD.md` describe el modelo `Client` unificado, las vistas de detalle, dnd-kit, correo/PDF, los E2E con Playwright y las limitaciones actuales.
 
 **Problema:** describe contactos y empresas separados, pero el código usa un `Client` unificado. También promete dnd-kit y vistas de detalle que no existen.
 
@@ -863,9 +867,11 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 | zod | 3.25.76 |
 | recharts | 2.15.4 |
 | @react-pdf/renderer | 4.9.0 |
-| @tanstack/react-table | 8.21.3 (sin uso) |
-| @dnd-kit/* | 6.3.1 / 9.0.0 / 3.2.2 (sin uso) |
-| date-fns | 4.4.0 (sin uso) |
+| @dnd-kit/core / utilities | 6.3.1 / 3.2.2 |
+| @playwright/test | 1.66.0 |
+| vitest | 5.1.2 |
+| tsx | 4.23.15 |
+| nodemailer | 10.6.6 |
 | bcryptjs | 2.4.3 |
 
 ### 5.2 Estructura relevante
@@ -874,80 +880,91 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 prisma/
   schema.prisma
   seed.ts
+  migrations/
+e2e/
+  *.spec.ts, global-setup.ts, global-teardown.ts, helpers.ts, test-data.ts
+playwright.config.ts
 src/
   app/
-    (auth)/login, registro
-    (dashboard)/clientes, cotizaciones, facturas, pipeline, reportes, page.tsx
+    (auth)/login, registro, recuperar, restablecer, verificar-email
+    (dashboard)/clientes, cotizaciones, facturas, pipeline, reportes, productos, correos, page.tsx
     api/
-      auth/[...nextauth]
-      clientes, deals, cotizaciones, facturas
+      auth/[...nextauth], auth/{solicitar-reset,restablecer,verificar-email}
+      clientes, deals, cotizaciones, facturas, productos
       interacciones, recordatorios
-      registro
-      reportes/{conversion,revenue,stages}
+      email/{enviar,test}, reportes/{conversion,revenue,stages,export}
+      registro, health
   components/
-    clientes, cotizaciones, facturas, interacciones, recordatorios, reportes, dashboard
+    clientes, cotizaciones, facturas, interacciones, recordatorios, reportes, dashboard, pipeline, productos, correos
     ui/*
   lib/
-    auth.ts, prisma.ts, dashboard-data.ts, rate-limit.ts, utils.ts
-    http/{request,same-origin}.ts
-    validations/*
+    auth.ts, prisma.ts, dashboard-data.ts, rate-limit.ts, utils.ts, pdf.tsx, email.ts
+    data/*, http/{request,same-origin}.ts, invoices/, products/, quotes/, reports/, validations/
+    __tests__
   proxy.ts
 ```
 
 ### 5.3 API routes existentes
 
 - `POST /api/registro`
-- `GET/POST /api/auth/[...nextauth]`
+- `GET/POST /api/auth/[...nextauth]`, `/api/auth/solicitar-reset`, `/api/auth/restablecer`, `/api/auth/verificar-email`
 - `GET/POST /api/clientes`, `GET/PUT/DELETE /api/clientes/[id]`
-- `GET/POST /api/deals`, `PATCH/DELETE /api/deals/[id]`
-- `GET/POST /api/cotizaciones`, `GET/PUT/PATCH/DELETE /api/cotizaciones/[id]`
-- `GET/POST /api/facturas`, `GET/PATCH/DELETE /api/facturas/[id]`
+- `GET/POST /api/deals`, `GET/PATCH/DELETE /api/deals/[id]`
+- `GET/POST /api/cotizaciones`, `GET/PUT/PATCH/DELETE /api/cotizaciones/[id]`, `POST /api/cotizaciones/[id]/enviar`, `GET /api/cotizaciones/[id]/pdf`
+- `GET/POST /api/facturas`, `GET/PATCH/DELETE /api/facturas/[id]`, `POST /api/facturas/[id]/enviar`, `GET /api/facturas/[id]/pdf`
 - `GET/POST /api/interacciones`, `DELETE /api/interacciones/[id]`
 - `GET/POST /api/recordatorios`, `PATCH/DELETE /api/recordatorios/[id]`
-- `GET /api/reportes/revenue`
-- `GET /api/reportes/conversion`
-- `GET /api/reportes/stages`
+- `GET/POST /api/productos`, `GET/PUT/DELETE /api/productos/[id]`, `GET /api/productos/siguiente-codigo`
+- `POST /api/email/enviar`, `POST /api/email/test`
+- `GET /api/reportes/revenue`, `/api/reportes/conversion`, `/api/reportes/stages`, `/api/reportes/export`
+- `GET /api/health`
 
-### 5.4 Componentes huérfanos
+### 5.4 Componentes inicialmente huérfanos (ya conectados)
 
 - `src/components/interacciones/interaction-form.tsx`
 - `src/components/interacciones/interaction-list.tsx`
 - `src/components/recordatorios/reminder-form.tsx`
 - `src/components/recordatorios/reminder-list.tsx`
 
-No se importan desde ninguna página.
+Estaban sin uso en la revisión inicial; hoy se renderizan en `/pipeline/[id]` y en `/clientes/[id]`.
 
-### 5.5 Archivos que no existen
+### 5.5 Archivos que no existían en la revisión inicial
 
-- `prisma/migrations/`
-- `src/app/**/loading.tsx`
-- `src/app/**/error.tsx`
-- `src/app/**/not-found.tsx`
+Resueltos posteriormente:
+
+- `prisma/migrations/` (3 migraciones versionadas).
+- `src/app/**/loading.tsx`, `error.tsx` y `not-found.tsx`.
+- Tests unitarios con Vitest (55 pruebas) y E2E con Playwright (7 pruebas).
+- `tsconfig.tsbuildinfo` fuera del índice de git.
+
+Siguen sin existir:
+
 - `Dockerfile`
 - `docker-compose.yml`
 - `.nvmrc`
-- Tests unitarios/E2E propios
 
 ### 5.6 Documentación existente
 
-- `README.md`: actualizado a Next 16 y al modelo de clientes unificado.
-- `PRD.md`: desactualizado (contactos/empresas separados).
-- `AUDITORIA.md`: desactualizado respecto al hardening real.
-- `SEND_EMAIL.md`: plan detallado de envío de correos, **pendiente de implementación**.
-- `testsprite_tests/`: suite antigua, no ejecutada en CI y con rutas obsoletas.
+- `README.md`: actualizado a Next 16, modelo de clientes unificado, pruebas Vitest/E2E, SMTP simulado y CI.
+- `PRD.md`: actualizado al modelo real, Fase 4 y E2E con Playwright.
+- `AUDITORIA.md`: marcada como evidencia histórica con nota de estado.
+- `SEND_EMAIL.md`: implementado en la Fase 2 (SMTP, PDFs adjuntos, compositor y registro de interacciones).
+- `testsprite_tests/`: eliminado al cerrar R-37; la suite E2E vigente vive en `e2e/`.
 
 ---
 
 ## 6. Discrepancias entre documentación y código
 
-| Documento | Dice | Realidad |
+Las discrepancias detectadas en la revisión inicial quedaron corregidas:
+
+| Documento | Discrepancia inicial | Estado actual |
 |---|---|---|
-| `README.md` | Rate limiting global y payload máximo de 1 MB en todas las rutas | Solo algunas rutas lo aplican |
-| `AUDITORIA.md` | Rate limiting global, proxy, cabeceras y límites completados | Parcialmente implementado; el cuerpo del documento está desactualizado |
-| `PRD.md` | Contactos y empresas separados; dnd-kit; vistas de detalle | `Client` unificado; HTML5 DnD; no hay detalle de deal |
-| `SEND_EMAIL.md` | Plan de correo | No implementado; solo variables en `.env.example` |
-| `testsprite_tests/` | Rutas `/contactos`, `/empresas`, módulos en desarrollo | Rutas actuales: `/clientes`, `/pipeline`; módulos implementados |
-| Plan de tests | Filtros de fecha y exportación en reportes | No existen en la UI |
+| `README.md` | Rate limiting global y payload máximo de 1 MB en todas las rutas | Hardening aplicado y README actualizado con Vitest/E2E y CI |
+| `AUDITORIA.md` | Rate limiting global, proxy, cabeceras y límites completados | Marcada como histórica; `REVISION.md` es la fuente vigente |
+| `PRD.md` | Contactos y empresas separados; dnd-kit; vistas de detalle | Actualizado: `Client` unificado, dnd-kit, vistas de detalle, productos y E2E |
+| `SEND_EMAIL.md` | Plan de correo | Implementado en la Fase 2 y cubierto por pruebas/E2E |
+| `testsprite_tests/` | Rutas `/contactos`, `/empresas`, módulos en desarrollo | Eliminado; suite vigente en `e2e/` |
+| Plan de tests | Filtros de fecha y exportación en reportes | Implementados en UI/API y cubiertos por E2E |
 
 ---
 
@@ -975,7 +992,7 @@ No se importan desde ninguna página.
 - Borrado: `GET /api/deals` devuelve `_count` de cotizaciones/facturas y el diálogo exige confirmación explícita cuando existen documentos.
 - Migración inicial en `prisma/migrations/20261211000000_init`. Si la base ya existía sin historial, ejecutar `prisma migrate resolve --applied 20261211000000_init` antes de `migrate deploy`.
 - Seed: `pnpm run seed` (tsx), IDs fijos y `upsert`, limpieza limitada al usuario del seed.
-- Pendiente de verificación con base de datos real: `migrate deploy` y `pnpm run seed` (el entorno de desarrollo no tenía acceso a PostgreSQL).
+- Verificación con base de datos real: `prisma migrate deploy` se aplicó correctamente a través del setup E2E en el schema aislado `crm_e2e`; `pnpm run seed` queda como verificación manual opcional en desarrollo.
 
 ### Fase 1 — Producto y arquitectura
 
@@ -998,7 +1015,7 @@ No se importan desde ninguna página.
 - **Kanban `@dnd-kit` con optimistic UI (R-31):** migrado `PipelineBoard` a `@dnd-kit/core` (`PointerSensor`, `TouchSensor`, `KeyboardSensor`, `DragOverlay`), menú accesible "Mover a etapa" como alternativa por teclado/táctil, y actualización optimista con rollback automático y toast de error si falla `PATCH /api/deals/[id]`.
 - **Accesibilidad, feedback y errores (R-27, R-28, R-29, R-32, R-18):** eliminados todos los `confirm()`/`alert()` mediante `ConfirmDialog` (`role="alertdialog"`) y `ToastProvider` (`@radix-ui/react-toast` con `role="status"`/`role="alert"` y `aria-live`), añadidos `aria-label` descriptivos en botones icónicos, manejo de errores en formularios (`QuoteForm`, `InvoiceForm`, `InteractionForm`, `ReminderForm`, `DealFormDialog`) y carga dinámica de `@react-pdf/renderer` al exportar PDF.
 - **Sidebar y estados de carga (R-30, R-34):** `Sidebar` con drawer móvil, colapso en desktop y estado activo con `startsWith`; añadidos `loading.tsx` en `(dashboard)` y subrutas, `error.tsx`, `not-found.tsx`, `Skeleton` y `EmptyState`.
-- **Verificación:** `pnpm exec tsc --noEmit`, `pnpm run lint` (0 errores, 4 warnings preexistentes) y `pnpm run build` (20/20 páginas compiladas) correctos tras los últimos cambios. Pendiente de verificación funcional con PostgreSQL en vivo (el entorno no tenía acceso a base de datos).
+- **Verificación:** `pnpm exec tsc --noEmit`, `pnpm run lint` y `pnpm run build` correctos; la verificación funcional con PostgreSQL real se completó con la suite E2E contra el schema aislado `crm_e2e`.
 
 ### Fase 2 — Negocio
 
@@ -1021,12 +1038,12 @@ No se importan desde ninguna página.
 
 ### Fase 3 — Robustez
 
-> **Estado:** completada (14-dic-2026), salvo los E2E con navegador, **pendientes y urgentes** (R-37).
+> **Estado:** completada (15-dic-2026), incluidos los E2E con Playwright.
 
 - [x] Redis/Upstash para rate limiting (R-21).
 - [x] Revocación de sesiones JWT (R-20).
 - [x] Tests unitarios en CI (R-37).
-- [ ] **E2E con Playwright (R-37) — pendiente urgente.**
+- [x] **E2E con Playwright (R-37).**
 - [x] Observabilidad y healthcheck (R-45).
 - [x] Limpieza de dependencias y documentación (R-42, R-43, R-26).
 
@@ -1034,13 +1051,13 @@ No se importan desde ninguna página.
 
 - **Rate limiting (R-21):** `src/lib/rate-limit.ts` mantiene la ventana deslizante en memoria y añade un backend Redis/Upstash por API REST. El bloqueo progresivo también es distribuido y las operaciones usan scripts Lua atómicos; si Redis no está configurado o falla, se registra un aviso y se usa memoria. Variables en `.env.example`.
 - **Sesiones (R-20):** ya implementado en la Fase 2 con `User.tokenVersion` y revalidación cada 5 minutos en el callback `jwt`.
-- **Pruebas (R-37):** Vitest (`vitest.config.mts`, `pnpm test`) con 46 pruebas en `src/lib/__tests__/` y un stub para `server-only`. Añadido al workflow de CI. **Pendiente urgente:** E2E con Playwright (login, CRUD de cliente, cotización → PDF, facturación sin doble impuesto, envío de factura y export CSV) con base de datos de prueba; alcance detallado en R-37. `testsprite_tests/` sigue obsoleto y no se ejecuta.
+- **Pruebas (R-37):** Vitest (`vitest.config.mts`, `pnpm test`) con **55 pruebas** en `src/lib/__tests__/` y un stub para `server-only`; Playwright con **7 pruebas E2E** en `e2e/` (login válido/inválido, CRUD de cliente, cotización → estado ENVIADA → PDF, facturación desde cotización sin duplicar impuesto con comprobación en API, factura independiente → envío → `sentAt` y exportación CSV de deals/facturas). La app arranca en modo producción con `E2E_DATABASE_URL` obligatoria y aislada, SMTP simulado solo bajo `E2E=true` + `EMAIL_TRANSPORT=mock`, `workers: 1` y diagnósticos en fallo. CI mantiene el job de Vitest y añade un job `e2e` separado con PostgreSQL 16. `testsprite_tests/` fue eliminado. Verificado con **7/7** E2E contra el schema `crm_e2e` en Neon.
 - **Observabilidad (R-45):** `GET /api/health` con comprobación de base de datos, logger JSON (`LOG_LEVEL`) y `src/instrumentation.ts` para `onRequestError`.
 - **Limpieza (R-42, R-43, R-26):** eliminadas dependencias sin uso, PRD actualizado al modelo real y `AUDITORIA.md` marcada como histórica.
 
 ### Fase 4 — Catálogo de productos (completada)
 
-> **Estado:** completada (14-dic-2026). Los E2E con navegador siguen **pendientes y urgentes** (R-37).
+> **Estado:** completada (14-dic-2026), con los E2E de Playwright cerrados el 15-dic-2026 (R-37).
 
 - [x] Modelo `Product` en `prisma/schema.prisma` (`code` único por usuario, `name`, `description`, `unitPrice` neto, `taxRate` de referencia, `active`).
 - [x] Validación Zod (`src/lib/validations/product.ts`), capa de datos (`src/lib/data/products.ts`) y `ProductDTO`.
