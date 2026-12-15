@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client"
 import bcrypt from "bcryptjs"
+import { buildWorkspaceSlug, personalWorkspaceName } from "../src/lib/workspaces/slug"
 
 const prisma = new PrismaClient()
 
@@ -102,12 +103,40 @@ async function main() {
 
     console.log("Created/Found user:", user.email)
 
+    // Workspace personal del usuario (idempotente): el seed debe dejar el
+    // entorno alineado con producción, donde toda cuenta tiene uno.
+    const existingMembership = await prisma.membership.findFirst({
+        where: { userId: user.id },
+        select: { workspaceId: true },
+    })
+
+    let workspaceId = existingMembership?.workspaceId
+    if (!workspaceId) {
+        const workspaceName = personalWorkspaceName({
+            name: user.name,
+            email: user.email,
+        })
+        const workspace = await prisma.workspace.create({
+            data: {
+                name: workspaceName,
+                slug: buildWorkspaceSlug(workspaceName, user.id),
+            },
+            select: { id: true },
+        })
+        await prisma.membership.create({
+            data: { workspaceId: workspace.id, userId: user.id, role: "OWNER" },
+        })
+        workspaceId = workspace.id
+    }
+
+    console.log("Created/Found workspace:", workspaceId)
+
     for (const client of SEED_CLIENTS) {
         const { id, ...data } = client
         await prisma.client.upsert({
             where: { id },
-            update: { ...data, userId: user.id },
-            create: { id, ...data, userId: user.id },
+            update: { ...data, userId: user.id, workspaceId },
+            create: { id, ...data, userId: user.id, workspaceId },
         })
     }
 
@@ -128,8 +157,8 @@ async function main() {
         const { id, ...data } = deal
         await prisma.deal.upsert({
             where: { id },
-            update: { ...data, userId: user.id },
-            create: { id, ...data, userId: user.id },
+            update: { ...data, userId: user.id, workspaceId },
+            create: { id, ...data, userId: user.id, workspaceId },
         })
     }
 
@@ -143,6 +172,7 @@ async function main() {
         create: {
             id: "seed-quote-1",
             userId: user.id,
+            workspaceId,
             dealId: "seed-deal-3",
             quoteNumber: `COT-${year}-001`,
             items: [
@@ -170,6 +200,7 @@ async function main() {
         create: {
             id: "seed-invoice-1",
             userId: user.id,
+            workspaceId,
             dealId: "seed-deal-2",
             invoiceNumber: `FAC-${year}-001`,
             items: [
@@ -202,6 +233,7 @@ async function main() {
             clientId: "seed-client-1",
             dealId: "seed-deal-1",
             userId: user.id,
+            workspaceId,
         },
     })
 
@@ -212,6 +244,7 @@ async function main() {
             id: "seed-reminder-1",
             dealId: "seed-deal-1",
             userId: user.id,
+            workspaceId,
             message: "Enviar propuesta de rediseño web",
             dueDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
         },

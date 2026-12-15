@@ -361,13 +361,27 @@ Reglas comerciales:
 **Duración:** 3,5 semanas, en cuatro subfases desplegables
 **Valor:** agencias y equipos pueden colaborar; aumenta el ticket medio y la retención. Es la fase de mayor complejidad técnica y debe hacerse después de tener ingresos.
 
-#### 7.1 Esquema y backfill (1 semana)
+#### 7.1 — Esquema y backfill
 
-1. Añadir `Workspace`, `Membership` y `Invitation`.
-2. Añadir `workspaceId` nullable a todas las tablas de negocio.
-3. Crear un workspace por usuario existente y una membership `OWNER`.
-4. Mantener `userId` como creador/auditoría.
-5. Migración idempotente y probada en staging con copia de producción.
+**Estado:** completada (15-dic-2026).
+
+Objetivo: dejar el modelo de datos listo para multi-tenant **sin cambiar el comportamiento actual**. La capa de datos sigue filtrando por `userId` hasta la 7.2, así que el despliegue de esta subfase no puede romper nada.
+
+1. Modelos nuevos: `Workspace` (nombre, `slug` único), `Membership` (rol `OWNER`/`ADMIN`/`MEMBER` por usuario y workspace) e `Invitation` (token de un solo uso, caducidad y rol).
+2. `workspaceId` nullable en todas las tablas de negocio (`clients`, `deals`, `quotes`, `products`, `invoices`, `interactions`, `reminders`, `document_sequences`) con relación e índice. `userId` se conserva como creador y auditoría.
+3. Backfill: cada usuario existente recibe un workspace personal con membership `OWNER`; todas sus filas de negocio quedan asociadas a ese workspace. La migración `20261215211706_fase7_workspaces_schema` es idempotente y hay un script `pnpm workspace backfill|verify` para reejecutarla y auditar.
+4. Los registros nuevos crean su workspace personal en la misma transacción que la cuenta, para que no queden usuarios huérfanos.
+5. Seed y fixtures E2E crean también el workspace personal, de modo que el entorno de pruebas queda alineado con producción.
+6. Pruebas: 20 unitarias nuevas (104 totales) y 1 E2E de registro con workspace (14 totales), con la migración aplicada en `crm_e2e`.
+7. Verificación de migración sobre una copia de los datos reales en un esquema aislado: 4 usuarios (con acentos, sin nombre y preexistentes) y registros en las 8 tablas de negocio. Resultado: 0 registros huérfanos, 0 registros con workspace ajeno, 0 slugs duplicados y reaplicar el backfill no duplica nada.
+
+**Decisiones de diseño**
+
+- `workspaceId` es nullable en la 7.1 a propósito: permite desplegar el esquema por separado del cambio de lecturas y hace reversible el backfill.
+- El slug se deriva del nombre normalizado más un sufijo estable del identificador del propietario (MD5 truncado a 8 caracteres), de modo que dos workspaces con el mismo nombre nunca colisionan. El runtime y el backfill en SQL usan el mismo algoritmo y generan exactamente el mismo slug.
+- La idempotencia se apoya en la membership, no en el slug: un usuario con membership no vuelve a recibir workspace aunque se reejecute el backfill.
+- `userId` no se elimina ni se duplica con datos de negocio: sigue siendo el autor de cada registro y permite auditar quién creó qué.
+- La 7.1 no toca la capa de datos ni la UI: el workspace todavía no es visible para el usuario. Cambiarlo de alcance es trabajo de la 7.2.
 
 #### 7.2 Contexto y lecturas (1 semana)
 

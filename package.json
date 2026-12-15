@@ -19,7 +19,8 @@
         "test:e2e:report": "playwright show-report",
         "postinstall": "prisma generate",
         "seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
-        "admin": "tsx --env-file-if-exists=.env scripts/admin.ts"
+        "admin": "tsx --env-file-if-exists=.env scripts/admin.ts",
+        "workspace": "tsx --env-file-if-exists=.env scripts/workspace.ts"
     },
     "dependencies": {
         "@dnd-kit/core": "^6.3.1",

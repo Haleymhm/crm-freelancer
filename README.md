@@ -80,6 +80,23 @@ El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario norm
 - **Antiabuso:** el registro bloquea dominios desechables y limita cuentas por IP y por dispositivo; los envíos de correo tienen cuota diaria por cuenta con suspensión automática al excederla.
 - **Runbook de soporte:** criterios de suspensión, procedimientos y macros de respuesta en [docs/runbook-soporte.md](docs/runbook-soporte.md).
 
+## 🏢 Workspaces y equipos
+
+Cada cuenta pertenece a un **workspace**, que agrupa los datos de negocio (clientes, deals, cotizaciones, facturas, productos, interacciones y recordatorios). Es la base del modelo multi-tenant: en la 7.1 el esquema y el backfill ya están listos, y las lecturas pasan a filtrar por workspace en la 7.2.
+
+- **Modelos:** `workspaces` (nombre y `slug` único), `memberships` (rol `OWNER`, `ADMIN` o `MEMBER` por usuario) e `invitations` (token de un solo uso, rol y caducidad).
+- **`workspaceId` en las tablas de negocio:** es nullable y convive con `userId`, que se conserva como autor del registro para poder auditar quién creó cada cosa.
+- **Workspace personal:** toda cuenta nueva recibe el suyo con rol `OWNER` en la misma transacción que la creación del usuario, así que nunca quedan cuentas huérfanas.
+- **Backfill:** la migración `20261215211706_fase7_workspaces_schema` crea el workspace personal de cada usuario existente y asocia sus registros de negocio. Es idempotente: se puede reejecutar sin duplicar nada.
+- **Operación:** `pnpm workspace verify` informa de los registros que siguen sin workspace y `pnpm workspace backfill` los asocia (sin tocar nada si ya están correctos).
+
+```bash
+# Audita que ningún registro quede sin workspace
+pnpm workspace verify
+
+# Crea los workspaces que falten y asocia los registros huérfanos
+pnpm workspace backfill
+```
 ## 📋 Requisitos Previos
 
 - Node.js (v22 recomendado)
@@ -174,13 +191,14 @@ APP_URL="http://localhost:3000"
 - `pnpm exec tsc --noEmit`: Verifica tipos con TypeScript.
 - `pnpm run seed`: Carga datos de ejemplo (idempotente, solo desarrollo).
 - `pnpm admin list|promote|demote <email>`: Gestiona el rol `STAFF` del backoffice.
+- `pnpm workspace backfill|verify`: Crea los workspaces personales que falten y audita que ningún registro quede sin workspace.
 - `pnpm run postinstall`: Ejecuta `prisma generate`.
 
 ## 🧪 Pruebas
 
 ### Unitarias e integración
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP y catálogo de productos. La suite actual contiene **55 pruebas**.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso y workspaces (slug y plan de backfill). La suite actual contiene **104 pruebas**.
 
 ```bash
 pnpm test
@@ -190,14 +208,16 @@ Se ejecutan también en CI en cada push y pull request. La configuración está 
 
 ### E2E con Playwright
 
-La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **7 flujos**:
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **9 flujos**:
 
 - login válido e inválido;
+- registro con un dominio de correo desechable;
 - crear, editar y eliminar clientes;
 - crear una cotización, cambiar su estado y descargar el PDF;
 - facturar desde una cotización sin duplicar el impuesto;
 - crear y enviar una factura, comprobando `sentAt`;
-- exportar deals y facturas a CSV y validar cabecera y contenido.
+- exportar deals y facturas a CSV y validar cabecera y contenido;
+- administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`.
 
 ```bash
 # Instala el navegador una vez
@@ -235,6 +255,8 @@ Para revisar el estado: `pnpm exec prisma migrate status`. Si la base ya existí
 La migración `20261213000000_fase2_email_auth` añade `users.emailVerified`, `users.tokenVersion`, `invoices.sentAt` y la tabla `verification_tokens`.
 
 La migración `20261214000000_fase4_products` añade la tabla `products`; es aditiva y no modifica `quotes` ni `invoices`. Las referencias de producto en cotizaciones se guardan como `productId` opcional dentro del JSON `items`, sin normalizar las líneas.
+
+La migración `20261215211706_fase7_workspaces_schema` añade las tablas `workspaces`, `memberships` e `invitations`, y la columna nullable `workspaceId` en las tablas de negocio. Incluye el backfill que da a cada usuario un workspace personal con rol `OWNER` y asocia sus registros; es idempotente.
 
 ## 🤝 Reglas de Contribución y Codificación
 

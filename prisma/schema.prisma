@@ -12,18 +12,18 @@ datasource db {
 
 // Usuario del sistema
 model User {
-    id        String   @id @default(uuid())
-    email     String   @unique
-    password  String
-    name      String?
-    emailVerified DateTime?
-    role          UserRole @default(USER)
-    lastLoginAt   DateTime?
+    id               String    @id @default(uuid())
+    email            String    @unique
+    password         String
+    name             String?
+    emailVerified    DateTime?
+    role             UserRole  @default(USER)
+    lastLoginAt      DateTime?
     suspendedAt      DateTime?
     suspensionReason String?
-    tokenVersion  Int      @default(0)
-    createdAt     DateTime @default(now())
-    updatedAt     DateTime @updatedAt
+    tokenVersion     Int       @default(0)
+    createdAt        DateTime  @default(now())
+    updatedAt        DateTime  @updatedAt
 
     clients            Client[]
     deals              Deal[]
@@ -36,6 +36,8 @@ model User {
     verificationTokens VerificationToken[]
     adminNotes         AdminUserNote[]
     emailSends         EmailSend[]
+    memberships        Membership[]
+    invitationsSent    Invitation[]
 
     @@index([role])
     @@index([lastLoginAt])
@@ -47,6 +49,73 @@ model User {
 enum UserRole {
     USER
     STAFF
+}
+
+// Espacio de trabajo: contenedor de datos compartidos entre varias personas.
+// El usuario es siempre miembro de al menos un workspace.
+model Workspace {
+    id        String   @id @default(uuid())
+    name      String
+    slug      String   @unique
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    memberships       Membership[]
+    invitations       Invitation[]
+    clients           Client[]
+    deals             Deal[]
+    quotes            Quote[]
+    products          Product[]
+    invoices          Invoice[]
+    interactions      Interaction[]
+    reminders         Reminder[]
+    documentSequences DocumentSequence[]
+
+    @@map("workspaces")
+}
+
+// Rol dentro de un workspace. OWNER administra la facturación y la propiedad.
+enum WorkspaceRole {
+    OWNER
+    ADMIN
+    MEMBER
+}
+
+// Vínculo entre un usuario y un workspace con su rol dentro de él.
+model Membership {
+    id          String        @id @default(uuid())
+    workspaceId String
+    userId      String
+    role        WorkspaceRole @default(MEMBER)
+    createdAt   DateTime      @default(now())
+
+    workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([workspaceId, userId])
+    @@index([userId])
+    @@map("memberships")
+}
+
+// Invitación pendiente para incorporarse a un workspace.
+// Solo se guarda el hash del token: el valor en claro se envía por correo.
+model Invitation {
+    id          String        @id @default(uuid())
+    workspaceId String
+    email       String
+    role        WorkspaceRole @default(MEMBER)
+    tokenHash   String        @unique
+    invitedById String
+    expiresAt   DateTime
+    acceptedAt  DateTime?
+    createdAt   DateTime      @default(now())
+
+    workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    invitedBy User      @relation(fields: [invitedById], references: [id], onDelete: Cascade)
+
+    @@index([workspaceId, email])
+    @@index([email])
+    @@map("invitations")
 }
 
 enum ClientType {
@@ -67,14 +136,17 @@ model Client {
     address     String?
     notes       String?    @db.Text
     userId      String
+    workspaceId String?
     createdAt   DateTime   @default(now())
     updatedAt   DateTime   @updatedAt
 
     user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace    Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
     deals        Deal[]
     interactions Interaction[]
 
     @@index([userId, createdAt])
+    @@index([workspaceId])
     @@map("clients")
 }
 
@@ -87,12 +159,14 @@ model Deal {
     stage             DealStage @default(PROSPECTO)
     clientId          String?
     userId            String
+    workspaceId       String?
     expectedCloseDate DateTime?
     closedAt          DateTime?
     createdAt         DateTime  @default(now())
     updatedAt         DateTime  @updatedAt
 
     user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace    Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
     client       Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
     quotes       Quote[]
     invoices     Invoice[]
@@ -101,6 +175,7 @@ model Deal {
 
     @@index([userId, stage])
     @@index([userId, createdAt])
+    @@index([workspaceId])
     @@index([clientId])
     @@map("deals")
 }
@@ -118,6 +193,7 @@ enum DealStage {
 model Quote {
     id          String      @id @default(uuid())
     userId      String
+    workspaceId String?
     dealId      String
     quoteNumber String
     items       Json // Array de { description, quantity, unitPrice, total }
@@ -132,14 +208,16 @@ model Quote {
     createdAt   DateTime    @default(now())
     updatedAt   DateTime    @updatedAt
 
-    user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-    deal     Deal      @relation(fields: [dealId], references: [id], onDelete: Cascade)
-    invoices Invoice[]
+    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    deal      Deal       @relation(fields: [dealId], references: [id], onDelete: Cascade)
+    invoices  Invoice[]
 
     @@unique([userId, quoteNumber])
     @@index([dealId])
     @@index([status])
     @@index([userId, createdAt])
+    @@index([workspaceId])
     @@map("quotes")
 }
 
@@ -160,13 +238,16 @@ model Product {
     taxRate     Decimal  @default(19) @db.Decimal(5, 2)
     active      Boolean  @default(true)
     userId      String
+    workspaceId String?
     createdAt   DateTime @default(now())
     updatedAt   DateTime @updatedAt
 
-    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
     @@unique([userId, code])
     @@index([userId, active, createdAt])
+    @@index([workspaceId])
     @@map("products")
 }
 
@@ -174,6 +255,7 @@ model Product {
 model Invoice {
     id            String        @id @default(uuid())
     userId        String
+    workspaceId   String?
     dealId        String
     quoteId       String?
     invoiceNumber String
@@ -190,14 +272,16 @@ model Invoice {
     createdAt     DateTime      @default(now())
     updatedAt     DateTime      @updatedAt
 
-    user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-    deal  Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
-    quote Quote? @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    deal      Deal       @relation(fields: [dealId], references: [id], onDelete: Cascade)
+    quote     Quote?     @relation(fields: [quoteId], references: [id], onDelete: SetNull)
 
     @@unique([userId, invoiceNumber])
     @@index([dealId])
     @@index([status, dueDate])
     @@index([userId, createdAt])
+    @@index([workspaceId])
     @@map("invoices")
 }
 
@@ -219,14 +303,17 @@ model Interaction {
     userId          String
     interactionDate DateTime        @default(now())
     createdAt       DateTime        @default(now())
+    workspaceId     String?
 
-    user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-    client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
-    deal   Deal?   @relation(fields: [dealId], references: [id], onDelete: SetNull)
+    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    client    Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+    deal      Deal?      @relation(fields: [dealId], references: [id], onDelete: SetNull)
 
     @@index([userId, interactionDate])
     @@index([dealId])
     @@index([clientId])
+    @@index([workspaceId])
     @@map("interactions")
 }
 
@@ -249,28 +336,34 @@ model Reminder {
     completedAt DateTime?
     createdAt   DateTime  @default(now())
     updatedAt   DateTime  @updatedAt
+    workspaceId String?
 
-    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-    deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    deal      Deal       @relation(fields: [dealId], references: [id], onDelete: Cascade)
 
     @@index([userId, completed, dueDate])
     @@index([dealId])
+    @@index([workspaceId])
     @@map("reminders")
 }
 
 // Secuencias atómicas por usuario, tipo de documento y año.
 // Evita colisiones de numeración entre usuarios y al superar 999 documentos.
 model DocumentSequence {
-    id        String       @id @default(uuid())
-    userId    String
-    type      DocumentType
-    year      Int
-    value     Int          @default(0)
-    updatedAt DateTime     @updatedAt
+    id          String       @id @default(uuid())
+    userId      String
+    workspaceId String?
+    type        DocumentType
+    year        Int
+    value       Int          @default(0)
+    updatedAt   DateTime     @updatedAt
 
-    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
     @@unique([userId, type, year])
+    @@index([workspaceId])
     @@map("document_sequences")
 }
 

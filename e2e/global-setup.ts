@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { PrismaClient } from "@prisma/client"
 import bcrypt from "bcryptjs"
+import { buildWorkspaceSlug, personalWorkspaceName } from "../src/lib/workspaces/slug"
 import {
     E2E_BASELINE_CLIENT,
     E2E_BASELINE_DEAL,
@@ -18,6 +19,37 @@ function requireDatabaseUrl(): string {
         )
     }
     return url
+}
+
+/**
+ * Crea el workspace personal de un usuario con rol OWNER.
+ * Es idempotente: si ya tiene membership, devuelve ese workspace.
+ */
+async function ensurePersonalWorkspace(
+    tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">,
+    user: { id: string; name: string | null; email: string }
+): Promise<string> {
+    const existing = await tx.membership.findFirst({
+        where: { userId: user.id },
+        select: { workspaceId: true },
+        orderBy: { createdAt: "asc" },
+    })
+
+    if (existing) return existing.workspaceId
+
+    const name = personalWorkspaceName(user)
+    const slug = buildWorkspaceSlug(name, user.id)
+
+    const workspace = await tx.workspace.create({
+        data: { name, slug },
+        select: { id: true },
+    })
+
+    await tx.membership.create({
+        data: { workspaceId: workspace.id, userId: user.id, role: "OWNER" },
+    })
+
+    return workspace.id
 }
 
 async function applyMigrations(databaseUrl: string): Promise<void> {
@@ -78,7 +110,7 @@ export default async function globalSetup(): Promise<void> {
         await prisma.user.deleteMany({ where: { email: { in: e2eEmails } } })
 
         const staffPassword = await bcrypt.hash(E2E_STAFF_USER.password, 12)
-        await prisma.user.create({
+        const staff = await prisma.user.create({
             data: {
                 email: E2E_STAFF_USER.email,
                 password: staffPassword,
@@ -87,15 +119,17 @@ export default async function globalSetup(): Promise<void> {
                 role: "STAFF",
             },
         })
+        await ensurePersonalWorkspace(prisma, staff)
 
         const suspendablePassword = await bcrypt.hash(E2E_SUSPENDABLE_USER.password, 12)
-        await prisma.user.create({
+        const suspendable = await prisma.user.create({
             data: {
                 email: E2E_SUSPENDABLE_USER.email,
                 password: suspendablePassword,
                 name: E2E_SUSPENDABLE_USER.name,
             },
         })
+        await ensurePersonalWorkspace(prisma, suspendable)
 
         const password = await bcrypt.hash(E2E_TEST_USER.password, 12)
         const user = await prisma.user.create({
@@ -106,11 +140,13 @@ export default async function globalSetup(): Promise<void> {
                 emailVerified: new Date(),
             },
         })
+        const workspaceId = await ensurePersonalWorkspace(prisma, user)
 
         await prisma.client.create({
             data: {
                 id: E2E_BASELINE_CLIENT.id,
                 userId: user.id,
+                workspaceId,
                 name: E2E_BASELINE_CLIENT.name,
                 type: "EMPRESA",
                 email: E2E_BASELINE_CLIENT.email,
@@ -121,6 +157,7 @@ export default async function globalSetup(): Promise<void> {
             data: {
                 id: E2E_BASELINE_DEAL.id,
                 userId: user.id,
+                workspaceId,
                 clientId: E2E_BASELINE_CLIENT.id,
                 title: E2E_BASELINE_DEAL.title,
                 value: E2E_BASELINE_DEAL.value,
@@ -132,6 +169,7 @@ export default async function globalSetup(): Promise<void> {
             data: {
                 id: E2E_BASELINE_INVOICE.id,
                 userId: user.id,
+                workspaceId,
                 dealId: E2E_BASELINE_DEAL.id,
                 invoiceNumber: E2E_BASELINE_INVOICE.invoiceNumber,
                 items: [

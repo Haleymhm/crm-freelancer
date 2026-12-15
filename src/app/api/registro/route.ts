@@ -15,6 +15,7 @@ import {
     DISPOSABLE_DOMAIN_MESSAGE,
     isDisposableEmailDomain,
 } from "@/lib/antiabuse/disposable-domains"
+import { ensurePersonalWorkspaceTx } from "@/lib/workspaces/service"
 
 const apiRegisterSchema = z.object({
     name: z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres").max(100),
@@ -110,13 +111,25 @@ export async function POST(request: NextRequest) {
 
         const hashedPassword = await bcrypt.hash(password, 12)
 
-        const user = await prisma.user.create({
-            data: {
-                name,
-                email,
-                password: hashedPassword,
-            },
-            select: { id: true, email: true, name: true },
+        // La cuenta y su workspace personal se crean en la misma transacción:
+        // así ningún usuario queda sin workspace aunque falle la creación.
+        const user = await prisma.$transaction(async (tx) => {
+            const created = await tx.user.create({
+                data: {
+                    name,
+                    email,
+                    password: hashedPassword,
+                },
+                select: { id: true, email: true, name: true },
+            })
+
+            await ensurePersonalWorkspaceTx(tx, {
+                id: created.id,
+                name: created.name,
+                email: created.email,
+            })
+
+            return created
         })
 
         // El registro nunca falla si el correo no está configurado o el envío
