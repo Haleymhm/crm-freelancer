@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest"
 import { buildAdminUserWhere } from "@/lib/admin/search"
 import { getSessionRole, isStaffRole } from "@/lib/admin/roles"
 import { adminAuditActionLabel } from "@/lib/admin/audit-labels"
+import {
+    canReactivateUser,
+    canResendVerification,
+    canRevokeSessions,
+    canSuspendUser,
+} from "@/lib/admin/policies"
+import { adminActionSchema } from "@/lib/validations/admin"
 
 describe("buildAdminUserWhere", () => {
     it("devuelve un filtro vacío sin búsqueda", () => {
@@ -41,6 +48,73 @@ describe("roles de administración", () => {
         expect(getSessionRole({ user: { role: "USER" } })).toBe("USER")
         expect(getSessionRole({ user: {} })).toBe("USER")
         expect(getSessionRole(null)).toBe("USER")
+    })
+})
+
+describe("adminActionSchema", () => {
+    it("acepta las acciones de soporte válidas", () => {
+        expect(adminActionSchema.safeParse({ action: "REACTIVAR" }).success).toBe(true)
+        expect(
+            adminActionSchema.safeParse({ action: "SUSPENDER", reason: "Abuso" }).success
+        ).toBe(true)
+        expect(
+            adminActionSchema.safeParse({ action: "AGREGAR_NOTA", body: "  Seguimiento  " })
+        ).toMatchObject({ success: true })
+    })
+
+    it("rechaza acciones desconocidas y notas demasiado cortas", () => {
+        expect(adminActionSchema.safeParse({ action: "BORRAR" }).success).toBe(false)
+        expect(
+            adminActionSchema.safeParse({ action: "AGREGAR_NOTA", body: "ok" }).success
+        ).toBe(false)
+        expect(
+            adminActionSchema.safeParse({
+                action: "SUSPENDER",
+                reason: "x".repeat(501),
+            }).success
+        ).toBe(false)
+    })
+})
+
+describe("políticas de soporte", () => {
+    const normalUser = {
+        id: "user-1",
+        role: "USER" as const,
+        suspendedAt: null,
+        emailVerified: null,
+    }
+
+    it("no permite suspender la propia cuenta ni a otro staff", () => {
+        expect(canSuspendUser("user-1", normalUser).allowed).toBe(false)
+        expect(
+            canSuspendUser("staff-1", { ...normalUser, role: "STAFF" }).allowed
+        ).toBe(false)
+    })
+
+    it("permite suspender una cuenta activa y bloquea repetirlo", () => {
+        expect(canSuspendUser("staff-1", normalUser).allowed).toBe(true)
+        expect(
+            canSuspendUser("staff-1", { ...normalUser, suspendedAt: new Date() }).allowed
+        ).toBe(false)
+    })
+
+    it("solo reactiva cuentas suspendidas", () => {
+        expect(canReactivateUser(normalUser).allowed).toBe(false)
+        expect(
+            canReactivateUser({ ...normalUser, suspendedAt: new Date() }).allowed
+        ).toBe(true)
+    })
+
+    it("no permite revocar la propia sesión", () => {
+        expect(canRevokeSessions("staff-1", { id: "staff-1" }).allowed).toBe(false)
+        expect(canRevokeSessions("staff-1", { id: "user-1" }).allowed).toBe(true)
+    })
+
+    it("solo reenvía la verificación a correos pendientes", () => {
+        expect(canResendVerification(normalUser).allowed).toBe(true)
+        expect(
+            canResendVerification({ ...normalUser, emailVerified: new Date() }).allowed
+        ).toBe(false)
     })
 })
 

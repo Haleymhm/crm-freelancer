@@ -15,6 +15,8 @@ export interface AdminUserDTO {
     role: UserRole
     emailVerified: boolean
     lastLoginAt: string | null
+    suspendedAt: string | null
+    suspensionReason: string | null
     createdAt: string
     counts: AdminUserCounts
 }
@@ -27,6 +29,13 @@ export interface AdminOverviewDTO {
     newUsersThisMonth: number
     totalQuotes: number
     totalInvoices: number
+}
+
+export interface AdminUserNoteDTO {
+    id: string
+    body: string
+    authorEmail: string
+    createdAt: string
 }
 
 export interface AdminAuditEntryDTO {

@@ -19,6 +19,8 @@ model User {
     emailVerified DateTime?
     role          UserRole @default(USER)
     lastLoginAt   DateTime?
+    suspendedAt      DateTime?
+    suspensionReason String?
     tokenVersion  Int      @default(0)
     createdAt     DateTime @default(now())
     updatedAt     DateTime @updatedAt
@@ -32,9 +34,11 @@ model User {
     products           Product[]
     documentSequences  DocumentSequence[]
     verificationTokens VerificationToken[]
+    adminNotes         AdminUserNote[]
 
     @@index([role])
     @@index([lastLoginAt])
+    @@index([suspendedAt])
     @@map("users")
 }
 
@@ -307,6 +311,21 @@ model AdminAuditLog {
     @@index([createdAt])
     @@index([targetUserId, createdAt])
     @@map("admin_audit_logs")
+}
+
+// Notas internas de soporte sobre una cuenta.
+model AdminUserNote {
+    id          String   @id @default(uuid())
+    userId      String
+    authorId    String
+    authorEmail String
+    body        String   @db.Text
+    createdAt   DateTime @default(now())
+
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId, createdAt])
+    @@map("admin_user_notes")
 }
 
 enum DocumentType {

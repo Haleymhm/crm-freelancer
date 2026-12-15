@@ -1,6 +1,7 @@
 import { Sidebar } from "@/components/sidebar"
 import { UserBadge } from "@/components/user-badge"
 import { auth } from "@/lib/auth"
+import { prisma } from "@/lib/prisma"
 import { getSessionRole } from "@/lib/admin/roles"
 import { redirect } from "next/navigation"
 
@@ -13,6 +14,17 @@ export default async function DashboardLayout({
 
     if (!session?.user?.id) {
         redirect("/login")
+    }
+
+    // La suspensión debe cortar el acceso en la siguiente navegación, sin
+    // esperar a que el JWT se revalide.
+    const currentUser = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { suspendedAt: true },
+    })
+
+    if (!currentUser || currentUser.suspendedAt) {
+        redirect("/login?suspendida=1")
     }
 
     const role = getSessionRole(session)

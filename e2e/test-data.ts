@@ -4,6 +4,12 @@ export const E2E_TEST_USER = {
     name: "Usuario E2E",
 } as const
 
+export const E2E_SUSPENDABLE_USER = {
+    email: "e2e.suspendable@example.invalid",
+    password: "E2E-Suspendable-Password-2026!",
+    name: "Usuario Suspendible E2E",
+} as const
+
 export const E2E_STAFF_USER = {
     email: "e2e.admin@example.invalid",
     password: "E2E-Staff-Password-2026!",

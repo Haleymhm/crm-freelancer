@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { E2E_TEST_USER } from "./test-data"
+import { E2E_SUSPENDABLE_USER, E2E_TEST_USER } from "./test-data"
 import { loginAsE2eUser, loginAsStaff } from "./helpers"
 
 test.describe("Administración", () => {
@@ -45,5 +45,87 @@ test.describe("Administración", () => {
             page.getByRole("heading", { name: "Uso del producto", exact: true })
         ).toBeVisible()
         await expect(page.getByText("Consultó el usuario", { exact: true })).toBeVisible()
+    })
+
+    test("agrega una nota interna y genera un enlace de restablecimiento", async ({
+        page,
+    }) => {
+        await loginAsStaff(page)
+        await page.goto(`/admin?q=${encodeURIComponent(E2E_TEST_USER.email)}`)
+        await expect(
+            page.getByRole("heading", { name: "Administración", exact: true })
+        ).toBeVisible()
+        await page
+            .getByRole("row", { name: new RegExp(E2E_TEST_USER.email) })
+            .getByRole("link", { name: "Ver", exact: true })
+            .click()
+
+        const note = `Nota E2E ${Date.now()}`
+        await page.getByLabel("Nueva nota interna", { exact: true }).fill(note)
+        await page.getByRole("button", { name: "Agregar nota", exact: true }).click()
+
+        await expect(page.getByText(note, { exact: true })).toBeVisible()
+        await expect(page.getByText("Agregó una nota interna", { exact: true })).toBeVisible()
+
+        await page
+            .getByRole("button", { name: "Generar enlace de restablecimiento", exact: true })
+            .click()
+        await expect(
+            page.getByRole("textbox", {
+                name: "Enlace de restablecimiento",
+                exact: true,
+            })
+        ).toHaveValue(/\/restablecer\?token=/)
+    })
+
+    test("suspende una cuenta, bloquea el acceso y la reactiva", async ({
+        page,
+        browser,
+    }) => {
+        await loginAsStaff(page)
+        await page.goto(`/admin?q=${encodeURIComponent(E2E_SUSPENDABLE_USER.email)}`)
+        await expect(
+            page.getByRole("heading", { name: "Administración", exact: true })
+        ).toBeVisible()
+        await page
+            .getByRole("row", { name: new RegExp(E2E_SUSPENDABLE_USER.email) })
+            .getByRole("link", { name: "Ver", exact: true })
+            .click()
+
+        await page.getByRole("button", { name: "Suspender cuenta", exact: true }).click()
+        await page.getByLabel("Motivo (opcional)", { exact: true }).fill("Prueba E2E")
+        await page.getByRole("button", { name: "Suspender", exact: true }).click()
+
+        await expect(page.getByText("Suspendido", { exact: true })).toBeVisible()
+
+        const userPage = await browser.newPage()
+        try {
+            await userPage.goto("/login")
+            await userPage
+                .getByLabel("Correo electrónico", { exact: true })
+                .fill(E2E_SUSPENDABLE_USER.email)
+            await userPage
+                .getByLabel("Contraseña", { exact: true })
+                .fill(E2E_SUSPENDABLE_USER.password)
+            await userPage.getByRole("button", { name: "Iniciar Sesión", exact: true }).click()
+
+            await expect(userPage).toHaveURL(/\/login$/)
+            await expect(
+                userPage.getByText("Credenciales incorrectas", { exact: true })
+            ).toBeVisible()
+
+            await page.getByRole("button", { name: "Reactivar cuenta", exact: true }).click()
+            await page.getByRole("button", { name: "Reactivar", exact: true }).click()
+
+            await expect(page.getByText("Suspendido", { exact: true })).toHaveCount(0)
+
+            await userPage.getByRole("button", { name: "Iniciar Sesión", exact: true }).click()
+            await expect(userPage).toHaveURL(/\/$/)
+            await expect(
+                userPage.getByRole("heading", { name: "Dashboard", exact: true })
+            ).toBeVisible()
+        } finally {
+            await userPage.close()
+        }
     })
 })

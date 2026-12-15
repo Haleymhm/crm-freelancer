@@ -93,6 +93,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     throw new Error("Credenciales incorrectas")
                 }
 
+                if (user.suspendedAt) {
+                    await loginLockout.recordFailureAsync(rateKey)
+                    throw new Error("Cuenta suspendida. Contacta a soporte.")
+                }
+
                 if (requireEmailVerification && !user.emailVerified) {
                     await loginLockout.recordFailureAsync(rateKey)
                     throw new Error(
@@ -123,8 +128,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             if (user) {
                 const dbUser = await prisma.user.findUnique({
                     where: { id: user.id },
-                    select: { tokenVersion: true, role: true },
+                    select: { tokenVersion: true, role: true, suspendedAt: true },
                 })
+                if (dbUser?.suspendedAt) {
+                    return null
+                }
                 token.id = user.id
                 token.role = dbUser?.role ?? "USER"
                 token.tokenVersion = dbUser?.tokenVersion ?? 0
@@ -137,11 +145,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             if (Date.now() - lastCheck > TOKEN_VERSION_CHECK_MS) {
                 const dbUser = await prisma.user.findUnique({
                     where: { id: token.id as string },
-                    select: { tokenVersion: true, role: true },
+                    select: { tokenVersion: true, role: true, suspendedAt: true },
                 })
 
-                if (!dbUser || dbUser.tokenVersion !== token.tokenVersion) {
-                    // Sesión revocada: token nulo invalida la sesión actual.
+                if (
+                    !dbUser ||
+                    dbUser.suspendedAt ||
+                    dbUser.tokenVersion !== token.tokenVersion
+                ) {
+                    // Sesión revocada o cuenta suspendida: token nulo invalida la sesión.
                     return null
                 }
 

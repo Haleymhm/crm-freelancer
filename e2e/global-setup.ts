@@ -6,6 +6,7 @@ import {
     E2E_BASELINE_DEAL,
     E2E_BASELINE_INVOICE,
     E2E_STAFF_USER,
+    E2E_SUSPENDABLE_USER,
     E2E_TEST_USER,
 } from "./test-data"
 
@@ -66,12 +67,15 @@ export default async function globalSetup(): Promise<void> {
     })
 
     try {
+        const e2eEmails = [
+            E2E_TEST_USER.email,
+            E2E_STAFF_USER.email,
+            E2E_SUSPENDABLE_USER.email,
+        ]
         await prisma.adminAuditLog.deleteMany({
-            where: { actorEmail: { in: [E2E_STAFF_USER.email, E2E_TEST_USER.email] } },
+            where: { actorEmail: { in: e2eEmails } },
         })
-        await prisma.user.deleteMany({
-            where: { email: { in: [E2E_TEST_USER.email, E2E_STAFF_USER.email] } },
-        })
+        await prisma.user.deleteMany({ where: { email: { in: e2eEmails } } })
 
         const staffPassword = await bcrypt.hash(E2E_STAFF_USER.password, 12)
         await prisma.user.create({
@@ -81,6 +85,15 @@ export default async function globalSetup(): Promise<void> {
                 name: E2E_STAFF_USER.name,
                 emailVerified: new Date(),
                 role: "STAFF",
+            },
+        })
+
+        const suspendablePassword = await bcrypt.hash(E2E_SUSPENDABLE_USER.password, 12)
+        await prisma.user.create({
+            data: {
+                email: E2E_SUSPENDABLE_USER.email,
+                password: suspendablePassword,
+                name: E2E_SUSPENDABLE_USER.name,
             },
         })
 

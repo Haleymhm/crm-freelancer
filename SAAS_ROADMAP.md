@@ -306,15 +306,17 @@ Reglas comerciales:
 6. Script `pnpm admin promote|demote|list <email>` para designar staff sin SQL manual.
 7. Pruebas: 5 unitarias nuevas (65 totales) y 2 E2E de control de acceso (9 totales), con migración `20261215183710_admin_staff_audit` aplicada en `crm_e2e`.
 
-**Pendiente para 6.2:** acciones de soporte (suspender, revocar sesiones, reenviar verificación) sobre esta base.
-
 #### 6.2 — Acciones de soporte
 
-1. Suspender y reactivar cuentas (bloqueo en login y sesión).
-2. Revocar sesiones activas (`tokenVersion`).
-3. Reenviar verificación de email y generar enlace de restablecimiento asistido.
-4. Notas internas por usuario.
-5. Auditoría de cada acción con actor, objetivo, IP y metadatos.
+**Estado:** completada (15-dic-2026).
+
+1. Suspender y reactivar cuentas: `User.suspendedAt` y `suspensionReason`; el login rechaza la cuenta, el JWT se invalida y el layout corta la sesión en la siguiente navegación.
+2. Revocar sesiones activas incrementando `tokenVersion`.
+3. Reenviar la verificación de email y generar un enlace de restablecimiento asistido (token de un solo uso, 60 minutos) para compartir por un canal seguro.
+4. Notas internas por usuario (`AdminUserNote`) con autor y fecha.
+5. Acciones expuestas solo desde el detalle en `/admin`, con reglas que impiden suspender la propia cuenta, suspender a otro staff o revocar la propia sesión.
+6. Auditoría de cada acción con actor, objetivo, IP y metadatos (`USER_SUSPENDED`, `USER_REACTIVATED`, `SESSIONS_REVOKED`, `VERIFICATION_RESENT`, `PASSWORD_RESET_LINK`, `NOTE_ADDED`).
+7. Pruebas: 7 unitarias nuevas (72 totales) y 2 E2E de soporte (11 totales), con migración `20261215192931_admin_support_actions` aplicada en `crm_e2e`.
 
 #### 6.3 — Impersonación controlada
 

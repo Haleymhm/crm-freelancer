@@ -14,26 +14,19 @@ export interface StaffContext {
 }
 
 /**
- * Exige una sesión de staff para renderizar páginas de administración.
- *
- * Consulta el rol en la base de datos (no en el JWT) para que una revocación
- * de privilegios surta efecto de inmediato. Un usuario normal es redirigido al
- * dashboard sin revelar la existencia del backoffice.
+ * Devuelve el contexto de staff o null. Consulta el rol y la suspensión en la
+ * base de datos para que una revocación surta efecto de inmediato.
  */
-export const requireStaff = cache(async (): Promise<StaffContext> => {
+export async function getStaffSession(): Promise<StaffContext | null> {
     const session = await auth()
-    if (!session?.user?.id) {
-        redirect("/login")
-    }
+    if (!session?.user?.id) return null
 
     const user = await prisma.user.findUnique({
         where: { id: session.user.id },
-        select: { email: true, name: true, role: true },
+        select: { email: true, name: true, role: true, suspendedAt: true },
     })
 
-    if (!user || !isStaffRole(user.role)) {
-        redirect("/")
-    }
+    if (!user || user.suspendedAt || !isStaffRole(user.role)) return null
 
     return {
         userId: session.user.id,
@@ -41,4 +34,17 @@ export const requireStaff = cache(async (): Promise<StaffContext> => {
         name: user.name,
         role: user.role,
     }
+}
+
+/**
+ * Exige una sesión de staff para renderizar páginas de administración.
+ * Un usuario normal es redirigido al dashboard sin revelar el backoffice.
+ */
+export const requireStaff = cache(async (): Promise<StaffContext> => {
+    const staff = await getStaffSession()
+    if (staff) return staff
+
+    const session = await auth()
+    if (!session?.user?.id) redirect("/login")
+    redirect("/")
 })

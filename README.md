@@ -67,8 +67,15 @@ El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario norm
 - **Promover o revocar staff:** `pnpm admin promote persona@dominio.cl` y `pnpm admin demote persona@dominio.cl`. `pnpm admin list` muestra el staff actual.
 - **Panel:** métricas de cuentas (totales, verificadas, activas en 7 días y documentos), búsqueda por email, nombre o RUT, y listado paginado.
 - **Detalle de usuario:** estado de la cuenta, último acceso y uso (clientes, deals, cotizaciones, facturas y productos).
-- **Auditoría:** cada consulta al detalle queda registrada en `admin_audit_logs` con staff, usuario objetivo, IP y fecha.
+- **Acciones de soporte**, disponibles solo desde el detalle del usuario:
+  - **Suspender / reactivar:** la cuenta pierde el acceso de inmediato (login, sesión y JWT), con motivo opcional. No se puede suspender la propia cuenta ni a otro miembro del staff.
+  - **Revocar sesiones:** invalida los JWT activos; el usuario debe iniciar sesión de nuevo.
+  - **Reenviar verificación:** envía un nuevo enlace al correo pendiente (requiere SMTP configurado).
+  - **Generar enlace de restablecimiento:** token de un solo uso válido 60 minutos para compartir por un canal seguro.
+  - **Notas internas:** contexto de soporte visible solo para staff.
+- **Auditoría:** cada consulta al detalle y cada acción quedan registradas en `admin_audit_logs` con staff, usuario objetivo, IP, fecha y metadatos.
 - El rol se valida en la base de datos en cada acceso al backoffice; revocar `STAFF` surte efecto de inmediato. El rol de la sesión se refresca cada 5 minutos para la navegación.
+- La cabecera muestra siempre el nombre y el rol (`Staff`/`Usuario`) de la sesión actual.
 
 ## 📋 Requisitos Previos
 

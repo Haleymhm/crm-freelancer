@@ -169,6 +169,14 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                                                 <div className="text-xs text-muted-foreground">
                                                     {user.email}
                                                 </div>
+                                                {user.suspendedAt && (
+                                                    <Badge
+                                                        variant="destructive"
+                                                        className="mt-1"
+                                                    >
+                                                        Suspendido
+                                                    </Badge>
+                                                )}
                                             </TableCell>
                                             <TableCell>
                                                 <Badge

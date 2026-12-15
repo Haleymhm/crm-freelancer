@@ -32,6 +32,7 @@ function LoginContent() {
     const [loading, setLoading] = useState(false)
 
     const notice = getNotice(searchParams)
+    const suspended = searchParams.get("suspendida") === "true"
 
     const {
         register,
@@ -130,6 +131,15 @@ function LoginContent() {
                                 className="rounded-md border border-green-300 bg-green-50 px-3 py-2 text-sm text-green-800"
                             >
                                 {notice}
+                            </div>
+                        )}
+                        {suspended && (
+                            <div
+                                role="alert"
+                                className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800"
+                            >
+                                Tu cuenta está suspendida. Contacta a soporte para revisar el
+                                caso.
                             </div>
                         )}
                         {error && (

@@ -13,10 +13,12 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
+import { AdminUserActions } from "@/components/admin/admin-user-actions"
+import { AdminUserNoteForm } from "@/components/admin/admin-user-note-form"
 import { requireStaff } from "@/lib/admin/access"
 import { ADMIN_AUDIT_ACTIONS, recordAdminAudit } from "@/lib/admin/audit"
 import { adminAuditActionLabel } from "@/lib/admin/audit-labels"
-import { getAdminUserDetail, listUserAudit } from "@/lib/admin/users"
+import { getAdminUserDetail, listUserAudit, listUserNotes } from "@/lib/admin/users"
 import { formatDateTime } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
@@ -46,7 +48,10 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
         ip,
     })
 
-    const audit = await listUserAudit(user.id)
+    const [audit, notes] = await Promise.all([
+        listUserAudit(user.id),
+        listUserNotes(user.id),
+    ])
 
     const usage = [
         { label: "Clientes", value: user.counts.clients, icon: Users },
@@ -80,6 +85,7 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
                         <Badge variant={user.emailVerified ? "secondary" : "outline"}>
                             {user.emailVerified ? "Verificado" : "Pendiente"}
                         </Badge>
+                        {user.suspendedAt && <Badge variant="destructive">Suspendido</Badge>}
                     </div>
                 </div>
             </div>
@@ -110,7 +116,31 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
                             <dt className="text-muted-foreground">Identificador</dt>
                             <dd className="break-all font-mono text-xs">{user.id}</dd>
                         </div>
+                        {user.suspendedAt && (
+                            <div className="sm:col-span-2">
+                                <dt className="text-muted-foreground">
+                                    Suspensión ({formatDateTime(user.suspendedAt)})
+                                </dt>
+                                <dd className="font-medium">
+                                    {user.suspensionReason ?? "Sin motivo registrado"}
+                                </dd>
+                            </div>
+                        )}
                     </dl>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="text-lg">Acciones de soporte</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <AdminUserActions
+                        userId={user.id}
+                        emailVerified={user.emailVerified}
+                        suspended={Boolean(user.suspendedAt)}
+                        isSelf={user.id === staff.userId}
+                    />
                 </CardContent>
             </Card>
 
@@ -138,6 +168,32 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
                             )
                         })}
                     </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="text-lg">Notas internas</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-5">
+                    <AdminUserNoteForm userId={user.id} />
+
+                    {notes.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                            Sin notas internas registradas.
+                        </p>
+                    ) : (
+                        <ul className="space-y-3">
+                            {notes.map((note) => (
+                                <li key={note.id} className="rounded-lg border p-3">
+                                    <p className="whitespace-pre-wrap text-sm">{note.body}</p>
+                                    <p className="mt-2 text-xs text-muted-foreground">
+                                        {note.authorEmail} · {formatDateTime(note.createdAt)}
+                                    </p>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                 </CardContent>
             </Card>
 

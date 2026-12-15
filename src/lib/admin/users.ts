@@ -6,6 +6,7 @@ import type {
     AdminAuditEntryDTO,
     AdminOverviewDTO,
     AdminUserDTO,
+    AdminUserNoteDTO,
 } from "@/types/admin"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "@/lib/data/pagination"
 import { buildAdminUserWhere } from "@/lib/admin/search"
@@ -17,6 +18,8 @@ export const adminUserSelect = {
     role: true,
     emailVerified: true,
     lastLoginAt: true,
+    suspendedAt: true,
+    suspensionReason: true,
     createdAt: true,
     _count: {
         select: {
@@ -39,6 +42,8 @@ function serializeAdminUser(row: AdminUserRow): AdminUserDTO {
         role: row.role,
         emailVerified: Boolean(row.emailVerified),
         lastLoginAt: row.lastLoginAt ? row.lastLoginAt.toISOString() : null,
+        suspendedAt: row.suspendedAt ? row.suspendedAt.toISOString() : null,
+        suspensionReason: row.suspensionReason,
         createdAt: row.createdAt.toISOString(),
         counts: {
             clients: row._count.clients,
@@ -120,6 +125,21 @@ export async function getAdminOverview(): Promise<AdminOverviewDTO> {
         totalQuotes,
         totalInvoices,
     }
+}
+
+export async function listUserNotes(userId: string): Promise<AdminUserNoteDTO[]> {
+    const rows = await prisma.adminUserNote.findMany({
+        where: { userId },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+    })
+
+    return rows.map((row) => ({
+        id: row.id,
+        body: row.body,
+        authorEmail: row.authorEmail,
+        createdAt: row.createdAt.toISOString(),
+    }))
 }
 
 export async function listUserAudit(
