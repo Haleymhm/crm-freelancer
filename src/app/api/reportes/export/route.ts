@@ -4,13 +4,14 @@ import { prisma } from "@/lib/prisma"
 import { parseDateRange, rangeWhere } from "@/lib/reports/range"
 import { toCsv } from "@/lib/reports/csv"
 import { markOverdueInvoices } from "@/lib/invoices/status"
+import { roundMoney } from "@/lib/money"
 
 function isoDate(value: Date | null | undefined): string {
     return value ? value.toISOString().slice(0, 10) : ""
 }
 
 function money(value: unknown): string {
-    return Number(value ?? 0).toFixed(2)
+    return String(roundMoney(Number(value ?? 0)))
 }
 
 export async function GET(request: NextRequest) {

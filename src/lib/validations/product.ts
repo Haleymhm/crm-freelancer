@@ -14,9 +14,10 @@ export const productSchema = z.object({
     unitPrice: z
         .number()
         .finite("El precio debe ser un número válido")
+        .int("El precio debe ser un monto entero en pesos")
         .positive("El precio debe ser mayor a 0")
-        .max(99_999_999.99),
-    taxRate: z.number().finite().min(0).max(100).optional().default(16),
+        .max(99_999_999, "El precio excede el máximo permitido"),
+    taxRate: z.number().finite().min(0).max(100).optional().default(19),
     priceMode: z.enum(["NET", "GROSS"]).optional().default("NET"),
     active: z.boolean().optional().default(true),
 })

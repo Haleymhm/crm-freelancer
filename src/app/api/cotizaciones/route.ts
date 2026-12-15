@@ -7,23 +7,11 @@ import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { nextQuoteNumber } from "@/lib/numbering"
 import { listQuotes, quoteSelect } from "@/lib/data/quotes"
+import { calculateLineTotal, calculateTotals } from "@/lib/money"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
-}
-
-/**
- * Calcula los totales de la cotización en el servidor.
- */
-function calculateTotals(
-    items: { quantity: number; unitPrice: number }[],
-    taxRate: number
-) {
-    const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
-    const tax = subtotal * (taxRate / 100)
-    const total = subtotal + tax
-    return { subtotal, tax, total }
 }
 
 // GET /api/cotizaciones — Lista cotizaciones paginadas del usuario autenticado
@@ -128,11 +116,11 @@ export async function POST(request: NextRequest) {
         )
     }
 
-    const rate = taxRate ?? 16
+    const rate = taxRate ?? 19
     const { subtotal, tax, total } = calculateTotals(items, rate)
     const processedItems = items.map((item) => ({
         ...item,
-        total: item.quantity * item.unitPrice,
+        total: calculateLineTotal(item.quantity, item.unitPrice),
     }))
 
     const maxRetries = 3

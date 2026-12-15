@@ -3,6 +3,8 @@
  * y una versión en texto plano. Todos los datos dinámicos se escapan.
  */
 
+import { formatCurrency } from "@/lib/money"
+
 export interface RenderedEmail {
     subject: string
     html: string
@@ -25,15 +27,12 @@ function cleanSubject(value: string): string {
 }
 
 function formatMoney(value: number | string): string {
-    return new Intl.NumberFormat("es-ES", {
-        style: "currency",
-        currency: "USD",
-    }).format(Number(value) || 0)
+    return formatCurrency(value)
 }
 
 function formatDate(value: string | Date | null | undefined): string {
     if (!value) return "—"
-    return new Intl.DateTimeFormat("es-ES", {
+    return new Intl.DateTimeFormat("es-CL", {
         day: "2-digit",
         month: "long",
         year: "numeric",

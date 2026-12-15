@@ -24,6 +24,7 @@ import { useToast } from "@/components/ui/toast"
 import { DEAL_STAGES } from "@/lib/stages"
 import type { ClientOptionDTO } from "@/types/crm"
 import type { DealStage } from "@prisma/client"
+import { roundMoney } from "@/lib/money"
 
 export interface DealEditable {
     id: string
@@ -70,7 +71,7 @@ function DealFormContent({
             ? {
                   title: deal.title,
                   description: deal.description ?? "",
-                  value: deal.value.toString(),
+                  value: roundMoney(deal.value).toString(),
                   stage: deal.stage,
                   clientId: deal.clientId ?? "",
                   expectedCloseDate: toDateInputValue(deal.expectedCloseDate),
@@ -100,7 +101,7 @@ function DealFormContent({
                 body: JSON.stringify({
                     title: formData.title,
                     description: formData.description || null,
-                    value: formData.value ? parseFloat(formData.value) : 0,
+                    value: formData.value ? roundMoney(parseFloat(formData.value)) : 0,
                     stage: formData.stage,
                     clientId: formData.clientId || null,
                     expectedCloseDate: formData.expectedCloseDate || null,
@@ -148,7 +149,7 @@ function DealFormContent({
                             id="deal-value"
                             type="number"
                             min={0}
-                            step="0.01"
+                            step="1"
                             value={formData.value}
                             onChange={(e) =>
                                 setFormData((prev) => ({ ...prev, value: e.target.value }))

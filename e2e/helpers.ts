@@ -49,7 +49,7 @@ export async function createQuote(
     await dialog.getByLabel("Descripción del ítem 1", { exact: true }).fill(options.description)
     await dialog.getByLabel("Cantidad del ítem 1", { exact: true }).fill(String(quantity))
     await dialog.getByLabel("Precio unitario del ítem 1", { exact: true }).fill(String(unitPrice))
-    await dialog.getByLabel("Impuesto (%)", { exact: true }).fill("16")
+    await dialog.getByLabel("Impuesto (%)", { exact: true }).fill("19")
     await dialog.getByRole("button", { name: "Crear Cotización", exact: true }).click()
 
     await expect(dialog).toBeHidden()
@@ -95,7 +95,7 @@ export async function createInvoice(
         await dialog.getByLabel("Descripción del ítem 1", { exact: true }).fill(options.description)
         await dialog.getByLabel("Cantidad del ítem 1", { exact: true }).fill(String(quantity))
         await dialog.getByLabel("Precio unitario del ítem 1", { exact: true }).fill(String(unitPrice))
-        await dialog.getByLabel("Impuesto (%)", { exact: true }).fill("16")
+        await dialog.getByLabel("Impuesto (%)", { exact: true }).fill("19")
     }
 
     await dialog.getByLabel("Fecha de vencimiento *", { exact: true }).fill(futureIsoDate())

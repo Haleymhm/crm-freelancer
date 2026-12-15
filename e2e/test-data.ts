@@ -20,8 +20,8 @@ export const E2E_BASELINE_INVOICE = {
     id: "e2e-invoice-baseline",
     invoiceNumber: "FAC-E2E-BASE",
     subtotal: 100,
-    tax: 16,
-    total: 116,
+    tax: 19,
+    total: 119,
 } as const
 
 export function futureIsoDate(): string {
@@ -30,9 +30,10 @@ export function futureIsoDate(): string {
     return date.toISOString().slice(0, 10)
 }
 
-export function formatUsd(amount: number): string {
-    return new Intl.NumberFormat("es-ES", {
+export function formatClp(amount: number): string {
+    return new Intl.NumberFormat("es-CL", {
         style: "currency",
-        currency: "USD",
+        currency: "CLP",
+        maximumFractionDigits: 0,
     }).format(amount)
 }

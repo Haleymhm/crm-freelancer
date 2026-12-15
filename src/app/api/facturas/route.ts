@@ -7,6 +7,7 @@ import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { nextInvoiceNumber } from "@/lib/numbering"
 import { invoiceSelect, listInvoices } from "@/lib/data/invoices"
+import { calculateLineTotal, calculateTotals } from "@/lib/money"
 import type { InvoiceStatus } from "@prisma/client"
 
 const noStoreHeaders = {
@@ -97,13 +98,11 @@ export async function POST(request: NextRequest) {
     // Si la factura viene de una cotización, se usa el impuesto guardado en la
     // cotización en lugar del que envíe el cliente. Así no se aplica dos veces
     // el impuesto al copiar los ítems.
-    const rate = verifiedQuote ? Number(verifiedQuote.taxRate) : (taxRate ?? 16)
-    const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
-    const tax = subtotal * (rate / 100)
-    const total = subtotal + tax
+    const rate = verifiedQuote ? Number(verifiedQuote.taxRate) : (taxRate ?? 19)
+    const { subtotal, tax, total } = calculateTotals(items, rate)
     const processedItems = items.map((item) => ({
         ...item,
-        total: item.quantity * item.unitPrice,
+        total: calculateLineTotal(item.quantity, item.unitPrice),
     }))
 
     const maxRetries = 3

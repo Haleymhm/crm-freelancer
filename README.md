@@ -9,7 +9,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Pipeline de Ventas Kanban (`/pipeline`):** Tablero visual interactivo con etapas (`PROSPECTO`, `CONTACTADO`, `PROPUESTA_ENVIADA`, `NEGOCIACION`, `CERRADO_GANADO`, `CERRADO_PERDIDO`).
 - **Cotizaciones y Propuestas (`/cotizaciones`):** Creación con líneas de servicio, cálculo de impuestos en servidor, máquina de estados (`BORRADOR` → `ENVIADA` / `RECHAZADA` → `ACEPTADA`), sincronización automática con el Deal y exportación a PDF.
 - **Facturación (`/facturas`):** Generación de facturas desde deals o cotizaciones, control de estados (`PENDIENTE`, `PAGADA`, `VENCIDA`, `CANCELADA`), marcado automático de vencidas y PDF descargable.
-- **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por usuario, nombre, descripción, precio neto e IVA de referencia. Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
+- **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por usuario, nombre, descripción, precio neto e IVA de referencia (19% en Chile). Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
 - **Correos (`/correos`):** Envío de cotizaciones y facturas en PDF por Gmail SMTP, compositor de correos manuales y registro automático de cada envío como interacción `EMAIL`.
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
 - **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
@@ -23,6 +23,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Lenguaje:** [TypeScript](https://www.typescriptlang.org/) (Strict Mode)
 - **Formularios y Validación:** [React Hook Form](https://react-hook-form.com/) + [Zod](https://zod.dev/)
 - **Base de Datos y ORM:** PostgreSQL + [Prisma 6](https://www.prisma.io/)
+- **Moneda:** peso chileno (CLP), sin decimales; formato único `es-CL` en UI, PDFs, correos y CSV.
 - **Autenticación:** [Auth.js](https://authjs.dev/) (`next-auth@5.0.0-beta.32`, estrategia JWT)
 - **Gestor de Paquetes:** [pnpm](https://pnpm.io/)
 

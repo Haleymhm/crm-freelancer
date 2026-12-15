@@ -16,6 +16,7 @@ CRM minimalista en español para freelancers, agencias pequeñas y negocios de s
 - **UI:** dnd-kit para el Kanban, React Hook Form + Zod para formularios, Recharts para reportes.
 - **Documentos:** PDF generado en servidor con `@react-pdf/renderer`.
 - **Correo:** Gmail SMTP con contraseña de aplicación (Nodemailer).
+- **Moneda:** peso chileno (CLP) sin decimales, con formato `es-CL` y redondeo a pesos enteros en cliente y servidor.
 - **Pruebas:** Vitest 5 para lógica unitaria e integración, y Playwright 1.66 (Chromium) para E2E contra la aplicación real.
 
 ## 3. Modelo de datos
@@ -84,12 +85,12 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 
 ### 4.8 Productos — catálogo sin stock (Fase 4, completada)
 
-- CRUD de productos por usuario con **código, nombre, descripción, precio unitario neto e IVA de referencia**. No hay stock, almacenes, movimientos ni unidades de medida.
+- CRUD de productos por usuario con **código, nombre, descripción, precio unitario neto e IVA de referencia (19% en Chile)**. No hay stock, almacenes, movimientos ni unidades de medida.
 - El código es **obligatorio y único por usuario**; el formulario sugiere uno automático (`PROD-001`, `PROD-002`…) si se deja vacío y la base de datos garantiza la unicidad.
 - El precio se puede introducir **neto o con IVA**; el otro se calcula con la tasa del producto y solo se persiste el neto para evitar inconsistencias.
 - **Archivar en lugar de borrar:** los productos archivados desaparecen de los selectores pero se conservan para el historial. Se pueden reactivar.
 - **Integración con cotizaciones:** selector de producto por línea y botón "Agregar desde catálogo" con multi-selección. Al elegir un producto se copian nombre y precio neto (editables) y se guarda `productId` como referencia.
-- **IVA global:** la cotización mantiene un único `taxRate`. El IVA del producto solo lo sugiere al añadir la primera línea; si se mezclan productos con tasas distintas, se aplica el IVA global y la UI muestra un aviso.
+- **IVA global:** la cotización mantiene un único `taxRate`, con 19% por defecto (IVA chileno). El IVA del producto solo lo sugiere al añadir la primera línea; si se mezclan productos con tasas distintas, se aplica el IVA global y la UI muestra un aviso.
 - Los PDFs, correos y la facturación desde cotización no cambian: heredan los ítems y el IVA global.
 
 **Fuera de alcance de la Fase 4:** stock, almacenes, categorías, unidades de medida, imágenes, importación CSV, historial de precios y monedas múltiples.

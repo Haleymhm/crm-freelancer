@@ -10,6 +10,7 @@ import {
     QUOTE_STATUSES,
     syncDealStageForQuote,
 } from "@/lib/quotes/transitions"
+import { calculateLineTotal, calculateTotals } from "@/lib/money"
 
 type QuoteItem = {
     productId?: string | null
@@ -49,19 +50,6 @@ const quoteSelect = {
 }
 
 type QuoteStatus = (typeof QUOTE_STATUSES)[number]
-
-/**
- * Calcula los totales de la cotización en el servidor.
- */
-function calculateTotals(
-    items: { quantity: number; unitPrice: number }[],
-    taxRate: number
-) {
-    const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
-    const tax = subtotal * (taxRate / 100)
-    const total = subtotal + tax
-    return { subtotal, tax, total }
-}
 
 // GET /api/cotizaciones/[id] — Obtiene el detalle de una cotización
 export async function GET(
@@ -149,7 +137,7 @@ export async function PUT(
         const existingSubtotal = Number(existing.subtotal)
         const existingTax = Number(existing.tax)
         const derivedTaxRate =
-            existingSubtotal > 0 ? Math.round((existingTax / existingSubtotal) * 10000) / 100 : 16
+            existingSubtotal > 0 ? Math.round((existingTax / existingSubtotal) * 10000) / 100 : 19
         const rateToUse = taxRate ?? derivedTaxRate
         const { subtotal, tax, total } = calculateTotals(itemsToUpdate, rateToUse)
 
@@ -175,7 +163,7 @@ export async function PUT(
 
         const processedItems = itemsToUpdate.map((item) => ({
             ...item,
-            total: item.quantity * item.unitPrice,
+            total: calculateLineTotal(item.quantity, item.unitPrice),
         }))
 
         const updated = await prisma.quote.update({

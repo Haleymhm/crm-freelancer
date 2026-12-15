@@ -116,7 +116,7 @@ export default async function globalSetup(): Promise<void> {
                 ],
                 subtotal: E2E_BASELINE_INVOICE.subtotal,
                 tax: E2E_BASELINE_INVOICE.tax,
-                taxRate: 16,
+                taxRate: 19,
                 total: E2E_BASELINE_INVOICE.total,
                 status: "PENDIENTE",
                 dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),

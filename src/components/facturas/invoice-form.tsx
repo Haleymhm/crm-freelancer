@@ -25,6 +25,7 @@ import {
 import { useToast } from "@/components/ui/toast"
 import { createInvoiceSchema, CreateInvoiceData } from "@/lib/validations/invoice"
 import { formatCurrency } from "@/lib/utils"
+import { calculateLineTotal, roundMoney } from "@/lib/money"
 import { Trash2, PlusCircle } from "lucide-react"
 
 interface DealOption {
@@ -86,7 +87,7 @@ function InvoiceFormBody({
             dealId: preselectedDealId ?? "",
             quoteId: "",
             items: [{ description: "", quantity: 1, unitPrice: 0, total: 0 }],
-            taxRate: 16,
+            taxRate: 19,
             dueDate: "",
             notes: "",
             status: "PENDIENTE",
@@ -100,10 +101,11 @@ function InvoiceFormBody({
 
     const subtotal =
         watchedItems?.reduce(
-            (sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
+            (sum, item) =>
+                sum + calculateLineTotal(Number(item.quantity), Number(item.unitPrice)),
             0
         ) ?? 0
-    const taxAmount = subtotal * ((Number(watchedTaxRate) || 0) / 100)
+    const taxAmount = roundMoney(subtotal * ((Number(watchedTaxRate) || 0) / 100))
     const total = subtotal + taxAmount
 
     useEffect(() => {
@@ -159,20 +161,20 @@ function InvoiceFormBody({
                 ? selectedQuote.items.map((item) => ({
                       description: item.description,
                       quantity: Number(item.quantity),
-                      unitPrice: Number(item.unitPrice),
-                      total: (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
+                      unitPrice: roundMoney(Number(item.unitPrice)),
+                      total: calculateLineTotal(Number(item.quantity), Number(item.unitPrice)),
                   }))
                 : [
                       {
                           description: `Cotización ${selectedQuote.quoteNumber}`,
                           quantity: 1,
-                          unitPrice: Number(selectedQuote.subtotal),
-                          total: Number(selectedQuote.subtotal),
+                          unitPrice: roundMoney(Number(selectedQuote.subtotal)),
+                          total: roundMoney(Number(selectedQuote.subtotal)),
                       },
                   ]
 
         setValue("items", quoteItems)
-        setValue("taxRate", Number(selectedQuote.taxRate ?? 16))
+        setValue("taxRate", Number(selectedQuote.taxRate ?? 19))
     }
 
     const onSubmit = async (data: CreateInvoiceData) => {
@@ -181,7 +183,7 @@ function InvoiceFormBody({
         try {
             const normalizedItems = data.items.map((item) => ({
                 ...item,
-                total: (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
+                total: calculateLineTotal(Number(item.quantity), Number(item.unitPrice)),
             }))
 
             const response = await fetch("/api/facturas", {
@@ -322,9 +324,10 @@ function InvoiceFormBody({
                     </div>
 
                     {fields.map((field, index) => {
-                        const lineTotal =
-                            (Number(watchedItems?.[index]?.quantity) || 0) *
-                            (Number(watchedItems?.[index]?.unitPrice) || 0)
+                        const lineTotal = calculateLineTotal(
+                            Number(watchedItems?.[index]?.quantity),
+                            Number(watchedItems?.[index]?.unitPrice)
+                        )
                         return (
                             <div
                                 key={field.id}
@@ -346,8 +349,8 @@ function InvoiceFormBody({
                                 <Input
                                     aria-label={`Precio unitario del ítem ${index + 1}`}
                                     type="number"
-                                    min={0}
-                                    step={0.01}
+                                    min={1}
+                                    step={1}
                                     className="text-right"
                                     {...register(`items.${index}.unitPrice`, { valueAsNumber: true })}
                                 />

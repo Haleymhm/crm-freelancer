@@ -4,7 +4,7 @@ import {
     createQuote,
     loginAsE2eUser,
 } from "./helpers"
-import { formatUsd, futureIsoDate } from "./test-data"
+import { formatClp, futureIsoDate } from "./test-data"
 
 test("crea una factura desde una cotización sin duplicar el impuesto", async ({ page }) => {
     await loginAsE2eUser(page)
@@ -34,10 +34,10 @@ test("crea una factura desde una cotización sin duplicar el impuesto", async ({
     await expect(page.getByRole("option", { name: quoteNumber, exact: true })).toBeVisible()
     await page.getByRole("option", { name: quoteNumber, exact: true }).click()
 
-    await expect(dialog.getByLabel("Impuesto (%)", { exact: true })).toHaveValue("16")
-    await expect(dialog.getByText(formatUsd(16), { exact: true })).toBeVisible()
-    await expect(dialog.getByText(formatUsd(116), { exact: true })).toBeVisible()
-    await expect(dialog.getByText(formatUsd(132), { exact: true })).toHaveCount(0)
+    await expect(dialog.getByLabel("Impuesto (%)", { exact: true })).toHaveValue("19")
+    await expect(dialog.getByText(formatClp(19), { exact: true })).toBeVisible()
+    await expect(dialog.getByText(formatClp(119), { exact: true })).toBeVisible()
+    await expect(dialog.getByText(formatClp(138), { exact: true })).toHaveCount(0)
 
     await dialog.getByLabel("Fecha de vencimiento *", { exact: true }).fill(futureIsoDate())
     await dialog.getByRole("button", { name: "Crear Factura", exact: true }).click()
@@ -66,7 +66,7 @@ test("crea una factura desde una cotización sin duplicar el impuesto", async ({
                   })
                 : null
         })
-        .toBe(JSON.stringify({ subtotal: 100, tax: 16, taxRate: 16, total: 116 }))
+        .toBe(JSON.stringify({ subtotal: 100, tax: 19, taxRate: 19, total: 119 }))
 })
 
 test("crea y envía una factura, y comprueba sentAt", async ({ page }) => {

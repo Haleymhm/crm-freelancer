@@ -58,7 +58,7 @@ function buildMonths(range: DateRange) {
         months.push({
             start: monthStart < start ? start : monthStart,
             end: monthEnd > end ? end : monthEnd,
-            label: cursor.toLocaleDateString("es-MX", {
+            label: cursor.toLocaleDateString("es-CL", {
                 month: "short",
                 year: "2-digit",
             }),
