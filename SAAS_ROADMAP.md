@@ -1,0 +1,570 @@
+# Roadmap SaaS — CRM Freelancer
+
+> **Estado:** propuesta para revisión
+> **Última actualización:** 15 de diciembre de 2026
+> **Estrategia:** llegar a ingresos recurrentes con un MVP mono-usuario y añadir equipos/workspaces después.
+> **Documentos relacionados:** [`PRD.md`](PRD.md), [`REVISION.md`](REVISION.md), [`README.md`](README.md)
+
+---
+
+## 1. Resumen ejecutivo
+
+El CRM ya tiene la base técnica de un SaaS: registro, autenticación, aislamiento de datos por `userId`, numeración por usuario, rate limiting, correo, PDFs, reportes, CI y pruebas E2E. Lo que falta es la capa de negocio y operación: **cobro recurrente, planes y límites, correo transaccional, onboarding, administración, equipos y cumplimiento**.
+
+La ruta propuesta evita un “big bang”. Cada fase:
+
+- se despliega de forma independiente;
+- deja la aplicación funcionando y vendible;
+- añade una capacidad visible para el usuario o para el negocio;
+- es reversible;
+- tiene criterios de aceptación y una métrica asociada.
+
+**Orden recomendado:** despliegue → correo → planes → cobro → onboarding → administración → equipos → retención → cumplimiento.
+
+**Duración estimada:** 16–20 semanas de una persona a tiempo completo, o 6–9 meses a tiempo parcial. Las fases 1–4 son las que permiten cobrar; las fases 5–9 aumentan conversión, retención y ticket.
+
+---
+
+## 2. Punto de partida
+
+| Capacidad | Estado actual | Necesario para SaaS | Fase |
+|---|---|---|---|
+| Despliegue | Local; sin staging, backups ni monitoreo | Producción, staging, dominio, backups y alertas | 1 |
+| Correo | Gmail SMTP personal; límite ~500/día | Proveedor transaccional con dominio propio | 2 |
+| Planes y límites | No existen | Free/Pro/Agency y cuotas por plan | 3 |
+| Cobro | No existe | Stripe, trial, portal, webhooks | 4 |
+| Onboarding | Registro y uso libre | Activación guiada y analítica de embudo | 5 |
+| Administración | Acceso directo a la base | Backoffice, soporte y antiabuso | 6 |
+| Equipos | `User` es el tenant | Workspaces, miembros y roles | 7 |
+| Retención | No existe | Dunning, planes anuales, expansión | 8 |
+| Cumplimiento | Hardening básico | Exportar/eliminar datos, 2FA, auditoría | 9 |
+
+**Decisión clave:** durante las fases 1–6 el tenant sigue siendo el `User`. Es la opción más atómica y rápida para cobrar. La migración a `Workspace` se planifica en la fase 7 con estrategia *expand → backfill → contract*, sin romper datos ni URLs.
+
+---
+
+## 3. Principios de ejecución
+
+1. **Una fase = un despliegue.** No se mezclan fases en el mismo release.
+2. **Migraciones compatibles hacia atrás.** Primero se añade, luego se rellena, luego se elimina. Nunca un `DROP` en el mismo deploy que cambia el código.
+3. **Feature flags para lo riesgoso.** `BILLING_ENFORCEMENT`, `WORKSPACES`, `NEW_EMAIL_PROVIDER` deben poder apagarse sin revertir el deploy.
+4. **Aplicación estricta en servidor.** Los límites de plan no se validan solo en la UI.
+5. **Cada fase añade pruebas.** Unitarias para reglas de negocio y E2E para el flujo crítico nuevo.
+6. **Cada fase actualiza documentación.** `PRD.md`, `README.md` y este roadmap.
+7. **Nada de reescrituras.** Se evoluciona el monolito Next.js actual.
+8. **Métrica antes que funcionalidad.** Si una fase no mueve una métrica, se replantea.
+
+---
+
+## 4. Arquitectura objetivo
+
+```text
+Navegador
+   │
+   ▼
+Next.js 16 en Vercel
+   ├─ Auth.js (JWT, verificación de email, 2FA)
+   ├─ Route Handlers (API)
+   ├─ Prisma ORM
+   ├─ Stripe (Checkout, Customer Portal, Webhooks)
+   ├─ Resend (correo transaccional)
+   ├─ Sentry (errores) + uptime monitor
+   └─ PostHog o Plausible (product analytics)
+   │
+   ▼
+PostgreSQL en Neon
+   ├─ Producción con PITR
+   ├─ Staging con branch de Neon
+   └─ Preview por pull request (opcional)
+```
+
+### Entornos
+
+| Entorno | Rama | Base de datos | Stripe | Correo |
+|---|---|---|---|---|
+| Local | cualquiera | Postgres local o Neon dev | Test | Mock/SMTP |
+| Preview | PR | Neon branch por PR | Test | Mock |
+| Staging | `develop` | Neon staging | Test | Resend test |
+| Producción | `main` | Neon producción | Live | Resend |
+
+### CI/CD
+
+- Se mantiene el workflow actual (`tsc`, lint, Vitest, auditoría, E2E con PostgreSQL 16).
+- Se añade un workflow de release: `prisma migrate deploy` **antes** del deploy de la app, con lock y rollback documentado.
+- El deploy de la app corre en Vercel; las migraciones no deben ejecutarse en el build si hay más de una instancia.
+- Cada release exige backup previo si incluye migración destructiva.
+
+---
+
+## 5. Modelo de negocio (hipótesis a validar)
+
+> Los precios son un punto de partida en CLP. Se validan con 10–15 entrevistas y con los primeros clientes antes de fijarlos.
+
+| Plan | Precio | Límites | Público |
+|---|---|---|---|
+| **Free** | $0 | 1 usuario, 5 clientes, 3 cotizaciones/mes, 1 factura/mes, 20 correos/mes | Prueba y freelancers ocasionales |
+| **Pro** | $9.900/mes | 1 usuario, clientes ilimitados, 100 cotizaciones/mes, 50 facturas/mes, 500 correos/mes | Freelancer activo |
+| **Agency** | $24.900/mes | Hasta 5 usuarios, documentos ilimitados, 2.000 correos/mes, soporte prioritario | Agencias pequeñas |
+
+Reglas comerciales:
+
+- **Trial de 14 días sin tarjeta** con límites de Pro; al terminar cae a Free.
+- **Grandfathering:** los primeros usuarios se mantienen en Pro sin cobro durante 3–6 meses.
+- **Avisos al 80% y 100%** de cada cuota, con CTA de upgrade.
+- **Sin cobro por asiento** hasta la fase 7; después, Agency pasa a precio por asiento.
+- **Impuestos:** precios en CLP; el IVA (19%) se muestra y se factura según la normativa chilena.
+- **Facturación electrónica:** Stripe cobra, pero la emisión de DTE (boleta/factura) se resuelve con un proveedor tipo OpenFactura/LibreDTE o con proceso manual asistido.
+
+---
+
+## 6. Roadmap por fases
+
+---
+
+### Fase 1 — Fundaciones y primer despliegue vendible
+
+**Duración:** 2 semanas
+**Valor:** el producto deja de ser un proyecto local y pasa a ser una aplicación pública, estable y respaldada que se puede mostrar y cobrar manualmente.
+
+#### Decisiones previas (días 1–2)
+
+- ICP: freelancers y agencias pequeñas de servicios en Chile.
+- Precios y límites de la sección 5.
+- Stack operativo: Vercel + Neon + Stripe + Resend + Sentry.
+- Entidad legal, términos, privacidad y política de cancelación.
+- Métrica norte: cuentas activas semanales que emiten al menos una cotización o factura.
+
+#### Alcance atómico
+
+1. Crear proyecto en Vercel y bases Neon de producción y staging.
+2. Configurar dominio propio, HTTPS y variables de entorno por entorno.
+3. Separar entornos: local, preview, staging, producción; secretos fuera del repositorio.
+4. Añadir workflow de release con `prisma migrate deploy` y rollback documentado.
+5. Activar backups: PITR de Neon + dump lógico diario; probar una restauración en staging.
+6. Integrar Sentry (servidor y cliente), uptime monitor y alertas a correo/Slack.
+7. Endurecer producción: `REQUIRE_EMAIL_VERIFICATION=true`, seed bloqueado, credenciales de demo fuera de producción.
+8. Cerrar deuda crítica: CSP duplicada/HSTS en dev (R-25), `@types/node` alineado con Node 22 (R-39) y helpers `withAuth`/`apiError` si se priorizan (R-15).
+9. Publicar páginas legales: términos, privacidad y cookies.
+10. Crear runbook: deploy, rollback, incidente, restauración y contacto.
+
+#### Criterios de aceptación
+
+- Un usuario nuevo se registra, verifica su email y usa el CRM en producción.
+- El deploy desde `develop` a staging y desde `main` a producción funciona sin pasos manuales.
+- Un rollback de aplicación se ejecuta en menos de 10 minutos.
+- Una restauración de backup se prueba en staging y queda documentada.
+- Sentry registra un error forzado y la alerta llega.
+- Uptime monitor detecta una caída simulada.
+
+#### Riesgos
+
+- Migraciones ejecutadas en el build con múltiples instancias. Mitigación: release step separado.
+- Backups no probados. Mitigación: simulacro obligatorio antes de cerrar la fase.
+
+---
+
+### Fase 2 — Correo transaccional confiable
+
+**Duración:** 1 semana
+**Valor:** la verificación de cuenta, el reset de contraseña y el envío de cotizaciones/facturas llegan de forma confiable y sin el límite de Gmail.
+
+#### Alcance atómico
+
+1. Abstraer el transporte en `src/lib/email/` con proveedores `smtp`, `resend` y `mock`; seleccionar con `EMAIL_TRANSPORT`.
+2. Configurar Resend, dominio verificado y registros SPF, DKIM y DMARC.
+3. Migrar plantillas actuales a `EMAIL_FROM` del dominio del producto; usar `replyTo` con el email del usuario.
+4. Exigir verificación de email en producción y añadir reenvío con rate limit.
+5. Completar plantillas: verificación, reset, bienvenida, cotización y factura.
+6. Manejar rebotes y quejas (webhook del proveedor) y registrar el estado del envío.
+7. Mantener el modo mock para E2E y desarrollo.
+8. Pruebas: selección de proveedor, permisos, plantillas y flujo de reenvío.
+
+#### Criterios de aceptación
+
+- Un email de verificación y uno de reset llegan a Gmail, Outlook y un dominio corporativo.
+- El correo de una cotización sale con el dominio del producto y `replyTo` del usuario.
+- Producción no depende de `GMAIL_APP_PASSWORD`.
+- Rebotes y quejas quedan registrados y no rompen el flujo.
+
+#### Riesgos
+
+- Reputación del dominio nuevo. Mitigación: calentamiento gradual y límites por plan.
+- Abuso de envío. Mitigación: cuota por usuario y verificación previa.
+
+---
+
+### Fase 3 — Planes, cuotas y entitlements
+
+**Duración:** 1,5 semanas
+**Valor:** el producto se puede empaquetar y vender manualmente; los costos quedan acotados y aparece el primer camino de upgrade.
+
+#### Alcance atómico
+
+1. Definir `Plan` (`FREE`, `PRO`, `AGENCY`) y la tabla de límites en `src/lib/billing/plans.ts`.
+2. Añadir `Subscription` (plan, estado, trial, periodo) sin Stripe todavía.
+3. Crear `src/lib/billing/entitlements.ts` y `src/lib/usage.ts` para resolver plan y consumo.
+4. Aplicar límites en servidor en clientes, cotizaciones, facturas, productos, correos y exportaciones.
+5. Respuesta uniforme `402 LIMIT_REACHED` con `limit`, `used`, `plan` y CTA.
+6. UI: página `/precios`, indicador de uso en el dashboard y modal de upgrade.
+7. Asignación manual de planes para los primeros clientes (staff/DB).
+8. Pruebas unitarias de entitlements y E2E de límite alcanzado.
+
+#### Criterios de aceptación
+
+- Los límites se aplican aunque se llame directamente a la API.
+- El usuario ve cuánto lleva usado y qué pasa al llegar al 100%.
+- Un usuario Free puede pasar a Pro manualmente sin tocar código.
+- Los usuarios existentes quedan grandfathered con un plan definido.
+
+#### Riesgos
+
+- Límites demasiado duros que frenan la adopción. Mitigación: avisos al 80%, límites generosos en correo y grandfathering.
+
+---
+
+### Fase 4 — Cobro recurrente con Stripe y facturación chilena
+
+**Duración:** 2,5 semanas (4a: 1,5; 4b: 1)
+**Valor:** ingresos recurrentes y autoservicio real: el usuario puede pagar, cambiar de plan y cancelar sin intervención manual.
+
+#### 4a — Stripe
+
+1. Instalar SDK y configurar claves, precios y webhook secret por entorno.
+2. Añadir campos de suscripción: `stripeCustomerId`, `stripeSubscriptionId`, estado, periodo y cancelación.
+3. Crear `src/lib/billing/stripe.ts` y `WebhookEvent` para idempotencia.
+4. Implementar `/api/stripe/checkout`, `/api/stripe/portal` y `/api/stripe/webhook` con verificación de firma y body raw.
+5. Sincronizar estados: `TRIALING`, `ACTIVE`, `PAST_DUE`, `CANCELED`; aplicar gracia y downgrade.
+6. UI: `/ajustes/facturacion`, botones de upgrade en `/precios` y pantalla de éxito/cancelación.
+7. Pruebas: firma, idempotencia, replay de webhooks, transiciones de entitlement y E2E con Stripe test mode/test clock.
+
+#### 4b — Cumplimiento tributario chileno
+
+1. Decidir proveedor de DTE (OpenFactura, LibreDTE u otro) o proceso manual asistido.
+2. Guardar RUT y razón social del cliente; validar formato.
+3. Emitir boleta/factura electrónica al pagar; reintentar y registrar estado.
+4. Configurar IVA 19% y moneda CLP en Stripe.
+5. Documentar el flujo contable y de conciliación.
+
+#### Criterios de aceptación
+
+- Un usuario puede suscribirse, cambiar de plan y cancelar desde la UI.
+- Los webhooks duplicados no duplican cargos ni cambios de plan.
+- Un pago fallido entra en gracia y luego downgrade, sin perder datos.
+- Cada pago genera el documento tributario correspondiente o queda en cola con alerta.
+
+#### Riesgos
+
+- Complejidad de DTE/SII. Mitigación: proveedor externo y fase 4b separada.
+- Webhooks perdidos. Mitigación: idempotencia, reintentos y alerta de fallos.
+
+---
+
+### Fase 5 — Onboarding y activación
+
+**Duración:** 1,5 semanas
+**Valor:** más usuarios llegan al momento de valor (primera cotización/factura), lo que aumenta la conversión de trial a pago.
+
+#### Alcance atómico
+
+1. Checklist de activación: verificar email → crear cliente → crear deal → crear cotización → enviarla → crear factura.
+2. Persistir el progreso (`OnboardingProgress`) o derivarlo de los datos existentes.
+3. Mejorar estados vacíos con una acción principal clara en cada módulo.
+4. Añadir datos de ejemplo opcionales y una acción para eliminarlos.
+5. Secuencia de bienvenida (3 correos) con enlace de baja para contenido no transaccional.
+6. Instrumentar eventos: registro, verificación, primer cliente, primer deal, primera cotización, primer envío, primera factura, upgrade.
+7. Dashboard de embudo y activación.
+
+#### Criterios de aceptación
+
+- Un usuario nuevo sabe qué hacer en los primeros 5 minutos.
+- El embudo se puede medir de registro a primera factura.
+- La tasa de activación queda registrada como línea base.
+- El onboarding se puede omitir sin bloquear el producto.
+
+#### Riesgos
+
+- Onboarding demasiado largo. Mitigación: máximo 5 pasos, skippable y medido.
+
+---
+
+### Fase 6 — Administración, soporte y antiabuso
+
+**Duración:** 1,5 semanas
+**Valor:** se puede operar el negocio y atender clientes sin acceso directo a la base; se reducen abusos y fraude.
+
+#### Alcance atómico
+
+1. Añadir rol de staff (`User.role` o `isStaff`) y proteger `/admin`.
+2. Backoffice: buscar usuarios, ver plan, estado de suscripción, uso y último acceso.
+3. Acciones de soporte: extender trial, asignar plan de cortesía, cancelar suscripción y reenviar verificación.
+4. Impersonación con auditoría y caducidad.
+5. Tabla `AuditLog` para acciones administrativas.
+6. Antiabuso: bloqueo de dominios desechables, límite de registros por IP, cuota de correo y suspensión de cuentas.
+7. Runbooks de soporte y macros de respuesta.
+
+#### Criterios de aceptación
+
+- Un caso típico de soporte se resuelve desde `/admin` sin SQL manual.
+- Toda acción administrativa queda auditada.
+- Un intento de abuso de registro o envío queda bloqueado y registrado.
+- La impersonación es visible y revocable.
+
+#### Riesgos
+
+- Privacidad en impersonación. Mitigación: consentimiento, auditoría y duración limitada.
+
+---
+
+### Fase 7 — Workspaces y equipos
+
+**Duración:** 3,5 semanas, en cuatro subfases desplegables
+**Valor:** agencias y equipos pueden colaborar; aumenta el ticket medio y la retención. Es la fase de mayor complejidad técnica y debe hacerse después de tener ingresos.
+
+#### 7.1 Esquema y backfill (1 semana)
+
+1. Añadir `Workspace`, `Membership` y `Invitation`.
+2. Añadir `workspaceId` nullable a todas las tablas de negocio.
+3. Crear un workspace por usuario existente y una membership `OWNER`.
+4. Mantener `userId` como creador/auditoría.
+5. Migración idempotente y probada en staging con copia de producción.
+
+#### 7.2 Contexto y lecturas (1 semana)
+
+1. Incluir el workspace activo en la sesión y permitir cambiarlo.
+2. Migrar la capa de datos de `userId` a `workspaceId` detrás de `WORKSPACES`.
+3. Ajustar unicidades: numeración y códigos por workspace.
+4. Pruebas de aislamiento cruzado y E2E de cambio de workspace.
+
+#### 7.3 Invitaciones y roles (1 semana)
+
+1. Invitar por email con token de un solo uso y caducidad.
+2. Roles `OWNER`, `ADMIN`, `MEMBER` y matriz de permisos.
+3. UI de miembros, invitaciones pendientes y transferencia de propiedad.
+4. Auditoría de cambios de rol.
+
+#### 7.4 Billing por workspace (0,5 semana)
+
+1. Mover la suscripción de `User` a `Workspace`.
+2. Migrar suscripciones existentes conservando historial.
+3. Precio por asiento para Agency.
+4. Fallback temporal para cuentas sin workspace.
+
+#### Criterios de aceptación
+
+- Dos workspaces no pueden verse ni modificarse entre sí, ni por API.
+- Un miembro ve solo lo que su rol permite.
+- La migración de datos y de suscripciones se prueba con un dump real.
+- El cambio de workspace no pierde contexto ni duplica documentos.
+
+#### Riesgos
+
+- Fuga de datos entre tenants. Mitigación: flag, doble escritura, tests de aislamiento y revisión específica.
+- Migración larga. Mitigación: subfases y ventana de mantenimiento si hace falta.
+
+---
+
+### Fase 8 — Retención y expansión
+
+**Duración:** 2 semanas
+**Valor:** reduce churn, recupera pagos fallidos y aumenta el ingreso por cuenta.
+
+#### Alcance atómico
+
+1. Dunning: reintentos, correos de pago fallido, gracia y downgrade.
+2. Plan anual con descuento y cambio de ciclo.
+3. Cupones, referidos y créditos.
+4. Avisos de uso y sugerencias de upgrade según consumo.
+5. Encuesta de cancelación y de NPS.
+6. Campaña de win-back para cuentas canceladas.
+7. Panel de churn, expansión y LTV.
+
+#### Criterios de aceptación
+
+- Un pago fallido se recupera o degrada sin intervención manual.
+- Un usuario puede cambiar a plan anual.
+- Se mide churn mensual, expansión y motivo de cancelación.
+- Las campañas respetan bajas y consentimiento.
+
+#### Riesgos
+
+- Correos de dunning mal configurados. Mitigación: entorno de test y límites.
+
+---
+
+### Fase 9 — Cumplimiento, seguridad y escala
+
+**Duración:** 2,5 semanas
+**Valor:** confianza para vender a equipos y empresas, menor riesgo legal y operativo.
+
+#### Alcance atómico
+
+1. Exportación completa de datos por workspace y eliminación con confirmación.
+2. Política de retención y borrado; registro de consentimiento.
+3. 2FA para staff y opcional para usuarios.
+4. CSP en `Report-Only` antes de endurecer; limpieza de deuda de R-25.
+5. Rotación de secretos, escaneo de dependencias y revisión de permisos.
+6. WAF/bot protection y rate limits por tenant.
+7. Cola para correos/PDF si la latencia lo exige; almacenamiento de PDFs si crece el volumen.
+8. Status page, runbooks de incidente y simulacro de recuperación.
+9. Pentest externo y cierre de hallazgos críticos/altos.
+
+#### Criterios de aceptación
+
+- Un usuario puede exportar y eliminar su cuenta/workspace.
+- 2FA está disponible y es obligatorio para staff.
+- No quedan hallazgos críticos o altos abiertos del pentest.
+- Un simulacro de caída y restauración se completa con RTO/RPO definidos.
+
+#### Riesgos
+
+- Alcance legal ambiguo. Mitigación: asesoría legal y priorizar exportar/eliminar/2FA.
+
+---
+
+## 7. Secuencia, dependencias y esfuerzo
+
+| Fase | Depende de | Duración | Valor principal |
+|---|---|---|---|
+| 1. Fundaciones y deploy | — | 2 semanas | Producto online y respaldado |
+| 2. Correo transaccional | 1 | 1 semana | Confiabilidad y escala |
+| 3. Planes y cuotas | 1, 2 | 1,5 semanas | Empaquetado y control de costos |
+| 4. Stripe + DTE | 3 | 2,5 semanas | Ingresos recurrentes |
+| 5. Onboarding y activación | 2, 4 | 1,5 semanas | Conversión trial → pago |
+| 6. Admin y antiabuso | 4 | 1,5 semanas | Operación y soporte |
+| 7. Workspaces y equipos | 4, 6 | 3,5 semanas | Ticket medio y colaboración |
+| 8. Retención y expansión | 4, 5 | 2 semanas | Menos churn, más ingreso |
+| 9. Cumplimiento y escala | 7 | 2,5 semanas | Confianza y riesgo controlado |
+
+**Total:** ~16–20 semanas a tiempo completo.
+
+### Hitos comerciales
+
+- **Fin de la fase 2:** producto online con correo confiable; primeras demos.
+- **Fin de la fase 3:** primeros clientes manuales con plan asignado.
+- **Fin de la fase 4:** primer ingreso recurrente real.
+- **Fin de la fase 5:** embudo medible y optimizable.
+- **Fin de la fase 7:** apertura a agencias.
+- **Fin de la fase 9:** preparado para clientes con requisitos de seguridad.
+
+---
+
+## 8. Métricas
+
+### Métrica norte
+
+**Cuentas activas semanales que emiten al menos una cotización o factura.**
+
+### Embudo
+
+1. Visita → registro.
+2. Registro → email verificado.
+3. Verificado → primer cliente.
+4. Primer cliente → primer deal.
+5. Primer deal → primera cotización.
+6. Primera cotización → primer envío.
+7. Primer envío → primera factura.
+8. Trial → pago.
+
+### Negocio
+
+- MRR, ARPU y ARPA.
+- Trial → pago (objetivo inicial 10–15%).
+- Churn mensual (objetivo < 5%).
+- Expansión y downgrade.
+- CAC y LTV (cuando haya volumen).
+
+### Producto y operación
+
+- Activación a 7 días.
+- Uso semanal por cuenta.
+- Correos entregados, rebotes y quejas.
+- Errores 5xx, p95 de latencia y uptime (objetivo 99,9%).
+- Webhooks fallidos y reintentos.
+- Tickets de soporte por cuenta.
+
+---
+
+## 9. Riesgos y decisiones abiertas
+
+#### Riesgos principales
+
+| Riesgo | Impacto | Mitigación |
+|---|---|---|
+| DTE/SII más complejo de lo previsto | Alto | Proveedor externo, fase 4b separada, proceso manual al inicio |
+| Deliverabilidad de correo | Alto | Dominio propio, SPF/DKIM/DMARC, calentamiento y cuotas |
+| Webhooks de Stripe duplicados o perdidos | Alto | Idempotencia, firma, reintentos y alertas |
+| Migración a workspaces con fuga de datos | Muy alto | Flag, doble escritura, tests de aislamiento y revisión |
+| Límites de plan mal calibrados | Medio | Grandfathering, avisos y revisión mensual |
+| Carga de soporte | Medio | Backoffice, runbooks y base de conocimiento |
+| Costos de infraestructura | Medio | Cuotas por plan, alertas de gasto y Neon autoscaling |
+
+### Decisiones abiertas
+
+1. ¿El ICP inicial son freelancers o agencias? Determina si la fase 7 se adelanta.
+2. ¿Trial con tarjeta o sin tarjeta? Recomendación: sin tarjeta para maximizar activación.
+3. ¿Proveedor de DTE?
+4. ¿Descuento anual y porcentaje?
+5. ¿Registro abierto o lista de espera durante la beta?
+6. ¿Se mantiene Gmail SMTP como fallback de desarrollo?
+7. ¿Se ofrece SSO/SAML en algún plan? Recomendación: no antes de la fase 9.
+
+---
+
+## 10. Definition of Done por fase
+
+Una fase no se cierra hasta que cumple:
+
+- [ ] `pnpm exec tsc --noEmit` sin errores.
+- [ ] `pnpm run lint` sin errores nuevos.
+- [ ] `pnpm test` en verde con pruebas nuevas de la lógica añadida.
+- [ ] `pnpm run test:e2e` en verde con el flujo crítico nuevo.
+- [ ] `pnpm run build` correcto.
+- [ ] Migración probada en staging con copia de producción.
+- [ ] Feature flag documentado y apagable.
+- [ ] Observabilidad: logs, métricas y alerta para el flujo nuevo.
+- [ ] Seguridad: autenticación, propiedad, validación Zod, rate limit y límite de payload.
+- [ ] Documentación actualizada: `PRD.md`, `README.md`, `SAAS_ROADMAP.md`.
+- [ ] Runbook y rollback escritos.
+- [ ] Criterios de aceptación de la fase verificados.
+
+---
+
+## 11. Qué no hacer todavía
+
+- Microservicios, Kubernetes o colas propias antes de necesitarlas.
+- Multi-moneda, multi-idioma o multi-región.
+- App móvil nativa.
+- Funciones de IA generativa.
+- RBAC empresarial y SSO antes de tener equipos y clientes.
+- Reescritura del frontend o del modelo de datos.
+- Personalización por cliente (logos, dominios) antes de la fase 7.
+
+---
+
+## 12. Primeros 10 días (sprint 0)
+
+1. Validar ICP y precios con 5–10 freelancers/agencias.
+2. Crear cuenta de Stripe, Resend, Vercel y Sentry.
+3. Crear bases Neon de staging y producción.
+4. Desplegar `develop` en staging y probar el flujo completo.
+5. Configurar dominio, HTTPS y variables de entorno.
+6. Añadir Sentry y uptime monitor.
+7. Redactar términos, privacidad y política de cancelación.
+8. Verificar dominio en Resend (SPF/DKIM/DMARC).
+9. Documentar el runbook de deploy y rollback.
+10. Revisar este roadmap y cerrar las decisiones abiertas de la sección 9.
+
+---
+
+## 13. Relación con los hallazgos de `REVISION.md`
+
+- **R-15** (`withAuth`/`apiError`): conviene cerrarlo en la fase 1 o 6 para reducir boilerplate antes de sumar endpoints de billing/admin.
+- **R-25** (CSP duplicada, HSTS en dev): fase 1.
+- **R-39** (`@types/node`): fase 1.
+- **R-42** (`popover` sin uso): limpieza en fase 1.
+- **R-08** (redondeo monetario): ya mitigado con CLP entero; revisar `decimal.js` si aparecen importes grandes.
+- **R-44** (`AGENTS.md`/`agentRules`): decidir en fase 1.
+
+---
+
+> Este documento es una propuesta. El orden puede ajustarse según aprendizaje comercial, pero las dependencias técnicas (correo antes de cuotas, cuotas antes de cobro, cobro antes de equipos) no deberían invertirse.

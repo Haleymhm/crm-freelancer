@@ -2,6 +2,8 @@
 
 Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y negocios de servicios. Cubre el ciclo completo desde el primer contacto con el cliente hasta la cotización y facturación, sin la complejidad de sistemas corporativos pesados.
 
+> **Roadmap SaaS:** [`SAAS_ROADMAP.md`](SAAS_ROADMAP.md) — conversión a SaaS por fases (despliegue, correo, planes, cobro, onboarding, equipos y cumplimiento).
+
 ## 🚀 Características Principales
 
 - **Dashboard Integrado:** Visualización de deals activos, ingresos del mes, cotizaciones pendientes, clientes nuevos, actividades recientes y recordatorios.

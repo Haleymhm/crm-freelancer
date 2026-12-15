@@ -113,3 +113,4 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la Fase 4), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
 - No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago.
 - El correo depende de Gmail SMTP (límite diario y posible bloqueo de puertos salientes en algunos hostings).
+- Roadmap de conversión a SaaS por fases: [`SAAS_ROADMAP.md`](SAAS_ROADMAP.md).
