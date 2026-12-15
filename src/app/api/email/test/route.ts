@@ -10,6 +10,10 @@ import {
     sendEmail,
     verifyEmailConnection,
 } from "@/lib/email"
+import {
+    consumeEmailQuota,
+    emailQuotaErrorMessage,
+} from "@/lib/antiabuse/email-quota"
 import { renderTestEmail } from "@/lib/email-templates"
 
 export const runtime = "nodejs"
@@ -43,6 +47,18 @@ export async function POST(request: NextRequest) {
         if (!success) {
             return NextResponse.json(
                 { error: "Alcanzaste el límite de pruebas por hora." },
+                { status: 429 }
+            )
+        }
+
+        const quota = await consumeEmailQuota(
+            session.user.id,
+            "test",
+            session.user.email
+        )
+        if (!quota.allowed) {
+            return NextResponse.json(
+                { error: emailQuotaErrorMessage(quota) },
                 { status: 429 }
             )
         }

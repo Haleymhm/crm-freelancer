@@ -35,6 +35,7 @@ model User {
     documentSequences  DocumentSequence[]
     verificationTokens VerificationToken[]
     adminNotes         AdminUserNote[]
+    emailSends         EmailSend[]
 
     @@index([role])
     @@index([lastLoginAt])
@@ -330,6 +331,20 @@ model AdminImpersonation {
     @@index([actorId, startedAt])
     @@index([targetUserId, startedAt])
     @@map("admin_impersonations")
+}
+
+// Registro de envíos de correo para aplicar cuotas y detectar abuso.
+model EmailSend {
+    id        String   @id @default(uuid())
+    userId    String
+    kind      String
+    recipient String
+    createdAt DateTime @default(now())
+
+    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId, createdAt])
+    @@map("email_sends")
 }
 
 // Notas internas de soporte sobre una cuenta.

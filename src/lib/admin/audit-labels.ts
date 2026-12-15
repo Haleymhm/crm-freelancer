@@ -11,6 +11,7 @@ const ACTION_LABELS: Record<string, string> = {
     IMPERSONATION_STARTED: "Inició una impersonación",
     IMPERSONATION_ENDED: "Finalizó la impersonación",
     IMPERSONATION_EXPIRED: "La impersonación expiró",
+    EMAIL_QUOTA_EXCEEDED: "Suspendió la cuenta por cuota de correo",
 }
 
 export function adminAuditActionLabel(action: string): string {

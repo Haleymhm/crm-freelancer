@@ -14,6 +14,10 @@ import {
 } from "@/lib/email"
 import { renderQuoteEmail } from "@/lib/email-templates"
 import { renderQuotePdf } from "@/lib/pdf"
+import {
+    consumeEmailQuota,
+    emailQuotaErrorMessage,
+} from "@/lib/antiabuse/email-quota"
 import { quoteSelect } from "@/lib/data/quotes"
 import { serializeQuote, serializeLineItems } from "@/lib/data/serializers"
 import { syncDealStageForQuote } from "@/lib/quotes/transitions"
@@ -118,6 +122,14 @@ export async function POST(
                         "El cliente no tiene un correo válido. Indica un destinatario manualmente.",
                 },
                 { status: 400 }
+            )
+        }
+
+        const quota = await consumeEmailQuota(userId, "quote", recipient.data)
+        if (!quota.allowed) {
+            return NextResponse.json(
+                { error: emailQuotaErrorMessage(quota) },
+                { status: 429 }
             )
         }
 

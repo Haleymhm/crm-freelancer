@@ -77,6 +77,8 @@ El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario norm
 - **Auditoría:** cada consulta al detalle y cada acción quedan registradas en `admin_audit_logs` con staff, usuario objetivo, IP, fecha y metadatos.
 - El rol se valida en la base de datos en cada acceso al backoffice; revocar `STAFF` surte efecto de inmediato. El rol de la sesión se refresca cada 5 minutos para la navegación.
 - La cabecera muestra siempre el nombre y el rol (`Staff`/`Usuario`) de la sesión actual.
+- **Antiabuso:** el registro bloquea dominios desechables y limita cuentas por IP y por dispositivo; los envíos de correo tienen cuota diaria por cuenta con suspensión automática al excederla.
+- **Runbook de soporte:** criterios de suspensión, procedimientos y macros de respuesta en [docs/runbook-soporte.md](docs/runbook-soporte.md).
 
 ## 📋 Requisitos Previos
 
@@ -154,6 +156,7 @@ APP_URL="http://localhost:3000"
 - La verificación de email es opcional; para exigirla al iniciar sesión define `REQUIRE_EMAIL_VERIFICATION="true"` (no la actives hasta verificar tu propia cuenta).
 - Si el SMTP no está configurado, la app funciona igual y `/correos` muestra un aviso; el registro y el reset simplemente no envían correo.
 - Límite de Gmail: ~500 destinatarios/día en cuentas gratuitas. No sirve para campañas masivas.
+- Cuota antiabuso por cuenta: 50 correos en 24 horas (`EMAIL_DAILY_QUOTA`). Al superarla, la cuenta se suspende automáticamente y queda auditada.
 - Si el hosting bloquea SMTP saliente (puertos 465/587), habría que migrar a Gmail API con OAuth2.
 
 ## 📜 Scripts Disponibles

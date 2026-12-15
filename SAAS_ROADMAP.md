@@ -332,10 +332,13 @@ Reglas comerciales:
 
 #### 6.4 — Antiabuso y runbooks
 
-1. Bloqueo de dominios desechables en el registro.
-2. Límite de registros por IP y por dispositivo, además del rate limit actual.
-3. Cuota de correo por cuenta y suspensión automática por abuso.
-4. Runbook de soporte, macros de respuesta y criterios de suspensión.
+**Estado:** completada (15-dic-2026).
+
+1. Bloqueo de dominios desechables en el registro con lista de proveedores y subdominios; se puede permitir un dominio concreto con `ALLOWED_EMAIL_DOMAINS`.
+2. Límites de registro en tres capas: 3 intentos por minuto, 5 cuentas por hora por IP y 3 por 24 horas por dispositivo (cookie `crm_device`, best-effort).
+3. Cuota de correo por cuenta: 50 envíos en 24 horas (`EMAIL_DAILY_QUOTA`), registrados en `email_sends`; al excederla la cuenta se suspende automáticamente y la decisión se audita como `EMAIL_QUOTA_EXCEEDED`.
+4. Runbook de soporte en `docs/runbook-soporte.md`: severidades, criterios de suspensión, procedimientos, antiabuso, macros de respuesta, escalado y privacidad.
+5. Pruebas: 7 unitarias nuevas (84 totales) y 1 E2E de registro con dominio desechable (13 totales), con migración `20261215200932_antiabuse_email_quota` aplicada en `crm_e2e`.
 
 #### Criterios de aceptación
 

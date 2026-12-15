@@ -15,13 +15,14 @@ export const ADMIN_AUDIT_ACTIONS = {
     IMPERSONATION_STARTED: "IMPERSONATION_STARTED",
     IMPERSONATION_ENDED: "IMPERSONATION_ENDED",
     IMPERSONATION_EXPIRED: "IMPERSONATION_EXPIRED",
+    EMAIL_QUOTA_EXCEEDED: "EMAIL_QUOTA_EXCEEDED",
 } as const
 
 export type AdminAuditAction =
     (typeof ADMIN_AUDIT_ACTIONS)[keyof typeof ADMIN_AUDIT_ACTIONS]
 
 interface RecordAdminAuditParams {
-    actorId: string
+    actorId: string | null
     actorEmail: string
     action: AdminAuditAction
     targetUserId?: string | null
@@ -46,7 +47,7 @@ export async function recordAdminAudit({
     try {
         await prisma.adminAuditLog.create({
             data: {
-                actorId,
+                actorId: actorId ?? null,
                 actorEmail,
                 action,
                 targetUserId: targetUserId ?? null,

@@ -13,6 +13,10 @@ import {
     sendEmail,
 } from "@/lib/email"
 import { renderManualEmail } from "@/lib/email-templates"
+import {
+    consumeEmailQuota,
+    emailQuotaErrorMessage,
+} from "@/lib/antiabuse/email-quota"
 import { interactionSelect } from "@/lib/data/interactions"
 import { serializeInteraction } from "@/lib/data/serializers"
 
@@ -88,6 +92,14 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json({ error: "Deal no encontrado" }, { status: 404 })
             }
             dealId = deal.id
+        }
+
+        const quota = await consumeEmailQuota(session.user.id, "manual", to)
+        if (!quota.allowed) {
+            return NextResponse.json(
+                { error: emailQuotaErrorMessage(quota) },
+                { status: 429 }
+            )
         }
 
         const rendered = renderManualEmail({

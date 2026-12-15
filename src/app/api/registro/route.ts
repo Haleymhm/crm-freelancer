@@ -2,10 +2,19 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import bcrypt from "bcryptjs"
 import { z } from "zod"
-import { registerLimiter } from "@/lib/rate-limit"
+import {
+    registerDeviceLimiter,
+    registerIpLimiter,
+    registerLimiter,
+} from "@/lib/rate-limit"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { sendVerificationEmail } from "@/lib/auth-email"
+import { resolveDeviceId, withDeviceCookie } from "@/lib/antiabuse/device"
+import {
+    DISPOSABLE_DOMAIN_MESSAGE,
+    isDisposableEmailDomain,
+} from "@/lib/antiabuse/disposable-domains"
 
 const apiRegisterSchema = z.object({
     name: z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres").max(100),
@@ -17,32 +26,77 @@ const genericMessage =
     "Si el correo es válido, el registro se completará correctamente. Revisa tu bandeja de entrada."
 
 export async function POST(request: NextRequest) {
+    const device = resolveDeviceId(request)
+    const respond = (body: unknown, init?: ResponseInit) =>
+        withDeviceCookie(
+            NextResponse.json(body, init),
+            device.deviceId,
+            device.isNew
+        )
+
     try {
         if (!isSameOrigin(request)) {
-            return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
+            return respond({ error: "Origen no permitido" }, { status: 403 })
         }
 
         const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown"
-        const { success } = await registerLimiter.limit(ip)
-        if (!success) {
-            return NextResponse.json(
+
+        // Tres capas: ráfaga por IP, cuota por red y cuota por dispositivo.
+        const burst = await registerLimiter.limit(ip)
+        if (!burst.success) {
+            return respond(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
                 { status: 429 }
             )
         }
 
+        const perIp = await registerIpLimiter.limit(ip)
+        if (!perIp.success) {
+            return respond(
+                {
+                    error:
+                        "Se alcanzó el límite de registros desde esta red. Intenta más tarde.",
+                },
+                { status: 429 }
+            )
+        }
+
+        const perDevice = await registerDeviceLimiter.limit(device.deviceId)
+        if (!perDevice.success) {
+            return respond(
+                {
+                    error:
+                        "Se alcanzó el límite de registros desde este dispositivo. Intenta más tarde.",
+                },
+                { status: 429 }
+            )
+        }
+
         const bodyResult = await readJsonBody(request)
-        if (!bodyResult.ok) return bodyResult.response
+        if (!bodyResult.ok) {
+            return withDeviceCookie(
+                bodyResult.response,
+                device.deviceId,
+                device.isNew
+            )
+        }
 
         const parsed = apiRegisterSchema.safeParse(bodyResult.data)
         if (!parsed.success) {
-            return NextResponse.json(
-                { error: "Datos de registro inválidos", details: parsed.error.flatten() },
+            return respond(
+                {
+                    error: "Datos de registro inválidos",
+                    details: parsed.error.flatten(),
+                },
                 { status: 400 }
             )
         }
 
         const { name, email, password } = parsed.data
+
+        if (isDisposableEmailDomain(email)) {
+            return respond({ error: DISPOSABLE_DOMAIN_MESSAGE }, { status: 400 })
+        }
 
         const existingUser = await prisma.user.findUnique({
             where: { email },
@@ -51,7 +105,7 @@ export async function POST(request: NextRequest) {
 
         // Respuesta genérica para evitar enumeración de correos
         if (existingUser) {
-            return NextResponse.json({ message: genericMessage }, { status: 202 })
+            return respond({ message: genericMessage }, { status: 202 })
         }
 
         const hashedPassword = await bcrypt.hash(password, 12)
@@ -76,12 +130,9 @@ export async function POST(request: NextRequest) {
             })
         }
 
-        return NextResponse.json({ message: genericMessage }, { status: 202 })
+        return respond({ message: genericMessage }, { status: 202 })
     } catch (error) {
         console.error("register_failed", error)
-        return NextResponse.json(
-            { error: "Error al crear el usuario" },
-            { status: 500 }
-        )
+        return respond({ error: "Error al crear el usuario" }, { status: 500 })
     }
 }
