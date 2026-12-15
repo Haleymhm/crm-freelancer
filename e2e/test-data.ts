@@ -4,6 +4,12 @@ export const E2E_TEST_USER = {
     name: "Usuario E2E",
 } as const
 
+export const E2E_STAFF_USER = {
+    email: "e2e.admin@example.invalid",
+    password: "E2E-Staff-Password-2026!",
+    name: "Staff E2E",
+} as const
+
 export const E2E_BASELINE_CLIENT = {
     id: "e2e-client-baseline",
     name: "Cliente Base E2E",

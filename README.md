@@ -60,6 +60,16 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - **Rate limiting:** ventana deslizante por IP/usuario y bloqueo progresivo en login. Usa Redis/Upstash si se definen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (recomendado en producción multi-instancia) y cae a memoria del proceso si no está configurado o Redis falla.
 - **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, Vitest, `pnpm audit --prod`, verificación de cabeceras y un job E2E separado con PostgreSQL + Playwright) y [`.github/dependabot.yml`](.github/dependabot.yml).
 
+## 🛡️ Administración (staff)
+
+El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario normal es redirigido al dashboard sin ver la sección.
+
+- **Promover o revocar staff:** `pnpm admin promote persona@dominio.cl` y `pnpm admin demote persona@dominio.cl`. `pnpm admin list` muestra el staff actual.
+- **Panel:** métricas de cuentas (totales, verificadas, activas en 7 días y documentos), búsqueda por email, nombre o RUT, y listado paginado.
+- **Detalle de usuario:** estado de la cuenta, último acceso y uso (clientes, deals, cotizaciones, facturas y productos).
+- **Auditoría:** cada consulta al detalle queda registrada en `admin_audit_logs` con staff, usuario objetivo, IP y fecha.
+- El rol se valida en la base de datos en cada acceso al backoffice; revocar `STAFF` surte efecto de inmediato. El rol de la sesión se refresca cada 5 minutos para la navegación.
+
 ## 📋 Requisitos Previos
 
 - Node.js (v22 recomendado)
@@ -152,6 +162,7 @@ APP_URL="http://localhost:3000"
 - `pnpm run test:e2e:report`: Abre el último informe HTML de Playwright.
 - `pnpm exec tsc --noEmit`: Verifica tipos con TypeScript.
 - `pnpm run seed`: Carga datos de ejemplo (idempotente, solo desarrollo).
+- `pnpm admin list|promote|demote <email>`: Gestiona el rol `STAFF` del backoffice.
 - `pnpm run postinstall`: Ejecuta `prisma generate`.
 
 ## 🧪 Pruebas

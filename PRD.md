@@ -108,7 +108,7 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 
 ## 6. Limitaciones y siguientes pasos
 
-- No hay RBAC: cada cuenta es un tenant independiente.
+- No hay RBAC por tenant: cada cuenta es un tenant independiente. Existe un rol global `STAFF` para el backoffice de administración, sin permisos sobre los datos de cada cuenta.
 - El rate limiting distribuido requiere configurar Redis/Upstash; sin ello usa memoria del proceso.
 - Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la Fase 4), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
 - No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago.

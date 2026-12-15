@@ -17,6 +17,8 @@ model User {
     password  String
     name      String?
     emailVerified DateTime?
+    role          UserRole @default(USER)
+    lastLoginAt   DateTime?
     tokenVersion  Int      @default(0)
     createdAt     DateTime @default(now())
     updatedAt     DateTime @updatedAt
@@ -31,7 +33,15 @@ model User {
     documentSequences  DocumentSequence[]
     verificationTokens VerificationToken[]
 
+    @@index([role])
+    @@index([lastLoginAt])
     @@map("users")
+}
+
+// Rol global del usuario. STAFF puede acceder al backoffice de administración.
+enum UserRole {
+    USER
+    STAFF
 }
 
 enum ClientType {
@@ -279,6 +289,24 @@ model VerificationToken {
 enum VerificationTokenType {
     EMAIL_VERIFICATION
     PASSWORD_RESET
+}
+
+// Auditoría de acciones administrativas. Se guarda el email del actor y del
+// objetivo para conservar la traza aunque la cuenta se elimine después.
+model AdminAuditLog {
+    id           String   @id @default(uuid())
+    actorId      String?
+    actorEmail   String
+    action       String
+    targetUserId String?
+    targetEmail  String?
+    metadata     Json?
+    ip           String?
+    createdAt    DateTime @default(now())
+
+    @@index([createdAt])
+    @@index([targetUserId, createdAt])
+    @@map("admin_audit_logs")
 }
 
 enum DocumentType {

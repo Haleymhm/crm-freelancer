@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client"
-import { E2E_TEST_USER } from "./test-data"
+import { E2E_STAFF_USER, E2E_TEST_USER } from "./test-data"
 
 export default async function globalTeardown(): Promise<void> {
     const databaseUrl = process.env.E2E_DATABASE_URL
@@ -10,8 +10,11 @@ export default async function globalTeardown(): Promise<void> {
     })
 
     try {
+        await prisma.adminAuditLog.deleteMany({
+            where: { actorEmail: { in: [E2E_STAFF_USER.email, E2E_TEST_USER.email] } },
+        })
         await prisma.user.deleteMany({
-            where: { email: E2E_TEST_USER.email },
+            where: { email: { in: [E2E_TEST_USER.email, E2E_STAFF_USER.email] } },
         })
     } finally {
         await prisma.$disconnect()

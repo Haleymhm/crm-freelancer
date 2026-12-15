@@ -289,29 +289,59 @@ Reglas comerciales:
 
 ### Fase 6 — Administración, soporte y antiabuso
 
-**Duración:** 1,5 semanas
+**Duración:** 1,5 semanas (4 subfases)
 **Valor:** se puede operar el negocio y atender clientes sin acceso directo a la base; se reducen abusos y fraude.
 
-#### Alcance atómico
+> **Nota de secuencia:** esta fase se inicia antes de la Fase 4 porque el backoffice no necesita cobro para aportar valor. Las vistas de plan y suscripción se añaden cuando existan `Subscription` y Stripe; hasta entonces el detalle de usuario muestra uso y estado de cuenta.
 
-1. Añadir rol de staff (`User.role` o `isStaff`) y proteger `/admin`.
-2. Backoffice: buscar usuarios, ver plan, estado de suscripción, uso y último acceso.
-3. Acciones de soporte: extender trial, asignar plan de cortesía, cancelar suscripción y reenviar verificación.
-4. Impersonación con auditoría y caducidad.
-5. Tabla `AuditLog` para acciones administrativas.
-6. Antiabuso: bloqueo de dominios desechables, límite de registros por IP, cuota de correo y suspensión de cuentas.
-7. Runbooks de soporte y macros de respuesta.
+#### 6.1 — Rol de staff, auditoría y backoffice de lectura
+
+**Estado:** completada (15-dic-2026).
+
+1. `UserRole` (`USER`/`STAFF`), `User.lastLoginAt` y modelo `AdminAuditLog` con índices por fecha y usuario objetivo.
+2. Rol en la sesión JWT y guardia de servidor (`requireStaff`): `/admin` exige staff consultando la base de datos; el resto de usuarios se redirige al dashboard.
+3. Panel `/admin`: métricas globales (usuarios, verificados, activos 7 días, nuevos del mes, documentos) y listado paginado con búsqueda por email, nombre o RUT.
+4. Detalle `/admin/usuarios/[id]`: datos de cuenta, verificación, último acceso, uso (clientes, deals, cotizaciones, facturas, productos) y auditoría del usuario.
+5. Registro de auditoría al consultar un usuario, con actor, objetivo, IP y fecha.
+6. Script `pnpm admin promote|demote|list <email>` para designar staff sin SQL manual.
+7. Pruebas: 5 unitarias nuevas (65 totales) y 2 E2E de control de acceso (9 totales), con migración `20261215183710_admin_staff_audit` aplicada en `crm_e2e`.
+
+**Pendiente para 6.2:** acciones de soporte (suspender, revocar sesiones, reenviar verificación) sobre esta base.
+
+#### 6.2 — Acciones de soporte
+
+1. Suspender y reactivar cuentas (bloqueo en login y sesión).
+2. Revocar sesiones activas (`tokenVersion`).
+3. Reenviar verificación de email y generar enlace de restablecimiento asistido.
+4. Notas internas por usuario.
+5. Auditoría de cada acción con actor, objetivo, IP y metadatos.
+
+#### 6.3 — Impersonación controlada
+
+1. Iniciar impersonación solo desde el detalle del usuario, con motivo obligatorio.
+2. Banner visible durante la sesión impersonada y salida explícita.
+3. Caducidad corta, auditoría de inicio y fin, y bloqueo de acciones destructivas.
+
+#### 6.4 — Antiabuso y runbooks
+
+1. Bloqueo de dominios desechables en el registro.
+2. Límite de registros por IP y por dispositivo, además del rate limit actual.
+3. Cuota de correo por cuenta y suspensión automática por abuso.
+4. Runbook de soporte, macros de respuesta y criterios de suspensión.
 
 #### Criterios de aceptación
 
+- Un usuario normal no puede ver ni ejecutar ninguna acción administrativa.
 - Un caso típico de soporte se resuelve desde `/admin` sin SQL manual.
 - Toda acción administrativa queda auditada.
 - Un intento de abuso de registro o envío queda bloqueado y registrado.
 - La impersonación es visible y revocable.
+- Un usuario suspendido pierde el acceso de inmediato.
 
 #### Riesgos
 
-- Privacidad en impersonación. Mitigación: consentimiento, auditoría y duración limitada.
+- Privacidad en impersonación. Mitigación: consentimiento, banner visible, auditoría y duración limitada.
+- Escalada de privilegios. Mitigación: guardia en servidor, rol consultado en base de datos y pruebas de aislamiento.
 
 ---
 

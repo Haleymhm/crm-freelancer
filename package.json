@@ -18,7 +18,8 @@
         "test:e2e:install": "playwright install chromium ffmpeg",
         "test:e2e:report": "playwright show-report",
         "postinstall": "prisma generate",
-        "seed": "tsx --env-file-if-exists=.env prisma/seed.ts"
+        "seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
+        "admin": "tsx --env-file-if-exists=.env scripts/admin.ts"
     },
     "dependencies": {
         "@dnd-kit/core": "^6.3.1",

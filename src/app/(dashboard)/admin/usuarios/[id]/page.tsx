@@ -1,0 +1,189 @@
+import Link from "next/link"
+import { headers } from "next/headers"
+import { notFound } from "next/navigation"
+import { ArrowLeft, FileText, Package, Receipt, Users, Workflow } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table"
+import { requireStaff } from "@/lib/admin/access"
+import { ADMIN_AUDIT_ACTIONS, recordAdminAudit } from "@/lib/admin/audit"
+import { adminAuditActionLabel } from "@/lib/admin/audit-labels"
+import { getAdminUserDetail, listUserAudit } from "@/lib/admin/users"
+import { formatDateTime } from "@/lib/utils"
+
+export const dynamic = "force-dynamic"
+
+interface AdminUserPageProps {
+    params: Promise<{ id: string }>
+}
+
+export default async function AdminUserPage({ params }: AdminUserPageProps) {
+    const { id } = await params
+    const staff = await requireStaff()
+    const user = await getAdminUserDetail(id)
+
+    if (!user) {
+        notFound()
+    }
+
+    const forwardedFor = (await headers()).get("x-forwarded-for")
+    const ip = forwardedFor?.split(",")[0]?.trim() ?? null
+
+    await recordAdminAudit({
+        actorId: staff.userId,
+        actorEmail: staff.email,
+        action: ADMIN_AUDIT_ACTIONS.USER_VIEWED,
+        targetUserId: user.id,
+        targetEmail: user.email,
+        ip,
+    })
+
+    const audit = await listUserAudit(user.id)
+
+    const usage = [
+        { label: "Clientes", value: user.counts.clients, icon: Users },
+        { label: "Deals", value: user.counts.deals, icon: Workflow },
+        { label: "Cotizaciones", value: user.counts.quotes, icon: FileText },
+        { label: "Facturas", value: user.counts.invoices, icon: Receipt },
+        { label: "Productos", value: user.counts.products, icon: Package },
+    ]
+
+    return (
+        <>
+            <div className="space-y-3">
+                <Button asChild variant="ghost" size="sm" className="-ml-2">
+                    <Link href="/admin">
+                        <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+                        Volver a administración
+                    </Link>
+                </Button>
+
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h1 className="text-2xl font-bold tracking-tight">
+                            {user.name ?? user.email}
+                        </h1>
+                        <p className="text-sm text-muted-foreground">{user.email}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Badge variant={user.role === "STAFF" ? "default" : "outline"}>
+                            {user.role === "STAFF" ? "Staff" : "Usuario"}
+                        </Badge>
+                        <Badge variant={user.emailVerified ? "secondary" : "outline"}>
+                            {user.emailVerified ? "Verificado" : "Pendiente"}
+                        </Badge>
+                    </div>
+                </div>
+            </div>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="text-lg">Cuenta</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                        <div>
+                            <dt className="text-muted-foreground">Alta</dt>
+                            <dd className="font-medium">{formatDateTime(user.createdAt)}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">Último acceso</dt>
+                            <dd className="font-medium">
+                                {user.lastLoginAt ? formatDateTime(user.lastLoginAt) : "Nunca"}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">Verificación de email</dt>
+                            <dd className="font-medium">
+                                {user.emailVerified ? "Confirmada" : "Pendiente"}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">Identificador</dt>
+                            <dd className="break-all font-mono text-xs">{user.id}</dd>
+                        </div>
+                    </dl>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="text-lg">Uso del producto</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                        {usage.map((item) => {
+                            const Icon = item.icon
+                            return (
+                                <div
+                                    key={item.label}
+                                    className="rounded-lg border bg-card/50 p-4"
+                                >
+                                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                        <Icon aria-hidden="true" className="h-4 w-4" />
+                                        {item.label}
+                                    </div>
+                                    <p className="mt-1 text-2xl font-bold tabular-nums">
+                                        {item.value}
+                                    </p>
+                                </div>
+                            )
+                        })}
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="text-lg">Auditoría del usuario</CardTitle>
+                </CardHeader>
+                <CardContent>
+                    {audit.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                            Sin acciones administrativas registradas.
+                        </p>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Fecha</TableHead>
+                                        <TableHead>Acción</TableHead>
+                                        <TableHead>Staff</TableHead>
+                                        <TableHead>IP</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {audit.map((entry) => (
+                                        <TableRow key={entry.id}>
+                                            <TableCell className="whitespace-nowrap text-sm">
+                                                {formatDateTime(entry.createdAt)}
+                                            </TableCell>
+                                            <TableCell className="text-sm">
+                                                {adminAuditActionLabel(entry.action)}
+                                            </TableCell>
+                                            <TableCell className="text-sm">
+                                                {entry.actorEmail}
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs text-muted-foreground">
+                                                {entry.ip ?? "—"}
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </div>
+                    )}
+                </CardContent>
+            </Card>
+        </>
+    )
+}

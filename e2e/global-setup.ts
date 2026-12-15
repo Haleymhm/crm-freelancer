@@ -5,6 +5,7 @@ import {
     E2E_BASELINE_CLIENT,
     E2E_BASELINE_DEAL,
     E2E_BASELINE_INVOICE,
+    E2E_STAFF_USER,
     E2E_TEST_USER,
 } from "./test-data"
 
@@ -65,8 +66,22 @@ export default async function globalSetup(): Promise<void> {
     })
 
     try {
+        await prisma.adminAuditLog.deleteMany({
+            where: { actorEmail: { in: [E2E_STAFF_USER.email, E2E_TEST_USER.email] } },
+        })
         await prisma.user.deleteMany({
-            where: { email: E2E_TEST_USER.email },
+            where: { email: { in: [E2E_TEST_USER.email, E2E_STAFF_USER.email] } },
+        })
+
+        const staffPassword = await bcrypt.hash(E2E_STAFF_USER.password, 12)
+        await prisma.user.create({
+            data: {
+                email: E2E_STAFF_USER.email,
+                password: staffPassword,
+                name: E2E_STAFF_USER.name,
+                emailVerified: new Date(),
+                role: "STAFF",
+            },
         })
 
         const password = await bcrypt.hash(E2E_TEST_USER.password, 12)

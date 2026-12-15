@@ -18,6 +18,7 @@ import {
     X,
     PanelLeftClose,
     PanelLeftOpen,
+    ShieldCheck,
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { Button } from "@/components/ui/button"
@@ -38,10 +39,18 @@ function isRouteActive(pathname: string, href: string): boolean {
     return pathname === href || pathname.startsWith(`${href}/`)
 }
 
-export function Sidebar() {
+interface SidebarProps {
+    isStaff?: boolean
+}
+
+export function Sidebar({ isStaff = false }: SidebarProps) {
     const pathname = usePathname()
     const [collapsed, setCollapsed] = useState(false)
     const [mobileOpen, setMobileOpen] = useState(false)
+
+    const items = isStaff
+        ? [...menuItems, { href: "/admin", label: "Administración", icon: ShieldCheck }]
+        : menuItems
 
     // Cerrar el drawer móvil al pulsar Escape o navegar por historial
     useEffect(() => {
@@ -108,7 +117,7 @@ export function Sidebar() {
                             </Button>
                         </div>
                         <nav aria-label="Navegación principal" className="flex-1 space-y-1 p-3">
-                            {menuItems.map((item) => {
+                            {items.map((item) => {
                                 const Icon = item.icon
                                 const isActive = isRouteActive(pathname, item.href)
                                 return (
@@ -182,7 +191,7 @@ export function Sidebar() {
                 </div>
 
                 <nav aria-label="Navegación principal" className="flex-1 space-y-1 p-2.5">
-                    {menuItems.map((item) => {
+                    {items.map((item) => {
                         const Icon = item.icon
                         const isActive = isRouteActive(pathname, item.href)
                         return (
