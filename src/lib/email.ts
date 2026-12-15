@@ -1,5 +1,7 @@
 import "server-only"
+import { randomUUID } from "node:crypto"
 import nodemailer, { type Transporter } from "nodemailer"
+import { isE2eMode } from "@/lib/e2e-mode"
 
 /**
  * Núcleo de envío de correo por SMTP (Gmail con contraseña de aplicación).
@@ -46,8 +48,12 @@ function getGmailPassword(): string | null {
     return value || null
 }
 
+function isMockEmailTransport(): boolean {
+    return isE2eMode()
+}
+
 export function isEmailConfigured(): boolean {
-    return Boolean(getGmailUser() && getGmailPassword())
+    return isMockEmailTransport() || Boolean(getGmailUser() && getGmailPassword())
 }
 
 export function getEmailFromName(): string {
@@ -69,6 +75,8 @@ export function getAppUrl(): string {
  * dueño del CRM.
  */
 export function canSendFromAccount(email: string | null | undefined): boolean {
+    if (isMockEmailTransport()) return true
+
     const account = getGmailUser()
     if (!account) return false
     const candidate = email?.trim().toLowerCase()
@@ -127,6 +135,10 @@ function translateDeliveryError(error: unknown): string {
  * credenciales: solo el error técnico en el log del servidor.
  */
 export async function sendEmail(input: SendEmailInput): Promise<string> {
+    if (isMockEmailTransport()) {
+        return `e2e-${randomUUID()}@example.invalid`
+    }
+
     const transporter = getTransporter()
     const fromUser = getGmailUser()
     if (!fromUser) throw new EmailConfigurationError()
@@ -153,6 +165,8 @@ export async function sendEmail(input: SendEmailInput): Promise<string> {
 }
 
 export async function verifyEmailConnection(): Promise<void> {
+    if (isMockEmailTransport()) return
+
     const transporter = getTransporter()
     try {
         await transporter.verify()

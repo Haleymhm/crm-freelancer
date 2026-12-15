@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth"
 import { NextResponse } from "next/server"
 
-function buildCsp(nonce: string): string {
+function buildCsp(nonce: string, requestProtocol: string): string {
     const isProd = process.env.NODE_ENV === "production"
     return [
         "default-src 'self'",
@@ -16,7 +16,7 @@ function buildCsp(nonce: string): string {
             : `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'unsafe-eval'`,
         "connect-src 'self'",
         "form-action 'self'",
-        ...(isProd ? ["upgrade-insecure-requests"] : []),
+        ...(isProd && requestProtocol === "https:" ? ["upgrade-insecure-requests"] : []),
     ].join("; ")
 }
 
@@ -41,13 +41,23 @@ export default auth((req) => {
     }
 
     const nonce = Buffer.from(crypto.randomUUID()).toString("base64")
+    const forwardedProtocol = req.headers
+        .get("x-forwarded-proto")
+        ?.split(",")[0]
+        ?.trim()
+    const requestProtocol = forwardedProtocol || req.nextUrl.protocol
+    const contentSecurityPolicy = buildCsp(nonce, requestProtocol)
     const requestHeaders = new Headers(req.headers)
     requestHeaders.set("x-nonce", nonce)
+    // Next.js parses el nonce de esta cabecera de petición y lo aplica a los
+    // scripts que genera. Sin ella, strict-dynamic bloquea los scripts sin
+    // nonce y las páginas quedan vacías en producción.
+    requestHeaders.set("Content-Security-Policy", contentSecurityPolicy)
 
     const response = NextResponse.next({
         request: { headers: requestHeaders },
     })
-    response.headers.set("Content-Security-Policy", buildCsp(nonce))
+    response.headers.set("Content-Security-Policy", contentSecurityPolicy)
     return response
 })
 

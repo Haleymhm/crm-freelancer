@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — CRM Freelancer
 
-> **Última actualización:** 14 de diciembre de 2026.  
-> Este documento describe el producto tal como está implementado en `develop`; la **Fase 4 (catálogo de productos)** se incluye como especificación y está marcada como *en implementación*. Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md).
+> **Última actualización:** 15 de diciembre de 2026.
+> Este documento describe el producto tal como está implementado en `develop`; la **Fase 4 (catálogo de productos)** está completada y los **E2E con Playwright (R-37)** están cerrados. Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md).
 
 ## 1. Resumen
 
@@ -16,6 +16,7 @@ CRM minimalista en español para freelancers, agencias pequeñas y negocios de s
 - **UI:** dnd-kit para el Kanban, React Hook Form + Zod para formularios, Recharts para reportes.
 - **Documentos:** PDF generado en servidor con `@react-pdf/renderer`.
 - **Correo:** Gmail SMTP con contraseña de aplicación (Nodemailer).
+- **Pruebas:** Vitest 5 para lógica unitaria e integración, y Playwright 1.66 (Chromium) para E2E contra la aplicación real.
 
 ## 3. Modelo de datos
 
@@ -29,7 +30,7 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - **Interaction:** historial de contacto (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) ligado a cliente y/o deal.
 - **Reminder:** recordatorio de seguimiento ligado a un deal.
 - **DocumentSequence:** secuencia atómica por usuario, tipo y año para numerar cotizaciones y facturas sin colisiones.
-- **Product (Fase 4, en implementación):** catálogo de productos y servicios **sin control de stock**. Guarda `code` (único por usuario), `name`, `description`, `unitPrice` (neto) y `taxRate` de referencia. Los ítems de cotización guardan un snapshot con `productId` opcional, por lo que cambiar o archivar un producto no altera documentos ya emitidos.
+- **Product (Fase 4 completada):** catálogo de productos y servicios **sin control de stock**. Guarda `code` (único por usuario), `name`, `description`, `unitPrice` (neto) y `taxRate` de referencia. Los ítems de cotización guardan un snapshot con `productId` opcional, por lo que cambiar o archivar un producto no altera documentos ya emitidos.
 - **VerificationToken:** token de un solo uso (hash SHA-256) para verificar email o restablecer contraseña.
 
 ## 4. Funcionalidades
@@ -81,7 +82,7 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - Envío manual y envío de cotizaciones/facturas; cada envío queda registrado como interacción `EMAIL`.
 - Solo la cuenta configurada o las incluidas en `EMAIL_ALLOWED_USERS` pueden enviar.
 
-### 4.8 Productos — catálogo sin stock (Fase 4, en implementación)
+### 4.8 Productos — catálogo sin stock (Fase 4, completada)
 
 - CRUD de productos por usuario con **código, nombre, descripción, precio unitario neto e IVA de referencia**. No hay stock, almacenes, movimientos ni unidades de medida.
 - El código es **obligatorio y único por usuario**; el formulario sugiere uno automático (`PROD-001`, `PROD-002`…) si se deja vacío y la base de datos garantiza la unicidad.
@@ -100,7 +101,8 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - Protección CSRF por origen, CSP con nonce por petición y cabeceras de seguridad.
 - Cookies `HttpOnly`, `SameSite=Lax` y `Secure`/prefijo `__Host-` en producción.
 - `Cache-Control: no-store` en respuestas autenticadas.
-- Pruebas unitarias con Vitest en CI, además de `tsc`, ESLint y auditoría de dependencias.
+- Pruebas unitarias con Vitest (55 pruebas) y E2E con Playwright (7 flujos) en CI, además de `tsc`, ESLint y auditoría de dependencias.
+- La suite E2E usa una base de datos aislada (`E2E_DATABASE_URL` obligatoria), SMTP simulado solo con `E2E=true` + `EMAIL_TRANSPORT=mock`, guarda captura/vídeo/trace en fallo y corre en un job de CI separado con PostgreSQL 16.
 - Healthcheck `/api/health` y logs estructurados en JSON.
 
 ## 6. Limitaciones y siguientes pasos
@@ -108,6 +110,5 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - No hay RBAC: cada cuenta es un tenant independiente.
 - El rate limiting distribuido requiere configurar Redis/Upstash; sin ello usa memoria del proceso.
 - Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la Fase 4), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
-- No hay E2E automatizados con navegador; la cobertura actual es unitaria.
 - No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago.
 - El correo depende de Gmail SMTP (límite diario y posible bloqueo de puertos salientes en algunos hostings).

@@ -12,6 +12,7 @@ import {
 } from "@/lib/quotes/transitions"
 
 type QuoteItem = {
+    productId?: string | null
     description: string
     quantity: number
     unitPrice: number
@@ -151,6 +152,26 @@ export async function PUT(
             existingSubtotal > 0 ? Math.round((existingTax / existingSubtotal) * 10000) / 100 : 16
         const rateToUse = taxRate ?? derivedTaxRate
         const { subtotal, tax, total } = calculateTotals(itemsToUpdate, rateToUse)
+
+        const productIds = [
+            ...new Set(
+                itemsToUpdate
+                    .map((item) => item.productId)
+                    .filter((productId): productId is string => Boolean(productId))
+            ),
+        ]
+        if (productIds.length > 0) {
+            const ownedProducts = await prisma.product.findMany({
+                where: { id: { in: productIds }, userId: session.user.id },
+                select: { id: true },
+            })
+            if (ownedProducts.length !== productIds.length) {
+                return NextResponse.json(
+                    { error: "Uno o más productos seleccionados no existen" },
+                    { status: 400 }
+                )
+            }
+        }
 
         const processedItems = itemsToUpdate.map((item) => ({
             ...item,

@@ -50,7 +50,6 @@ export function QuoteDetailDialog({
     onDelete,
 }: QuoteDetailDialogProps) {
     const [actionLoading, setActionLoading] = useState(false)
-    const [exportLoading, setExportLoading] = useState(false)
     const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
     const [emailOpen, setEmailOpen] = useState(false)
     const { toast } = useToast()
@@ -122,34 +121,6 @@ export function QuoteDetailDialog({
             })
         } finally {
             setActionLoading(false)
-        }
-    }
-
-    const handleExportPdf = async () => {
-        setExportLoading(true)
-        try {
-            const [{ pdf }, { QuotePdf }] = await Promise.all([
-                import("@react-pdf/renderer"),
-                import("./quote-pdf"),
-            ])
-            const blob = await pdf(<QuotePdf quote={quote} />).toBlob()
-            const url = URL.createObjectURL(blob)
-            const link = document.createElement("a")
-            link.href = url
-            link.download = `${quote.quoteNumber}.pdf`
-            document.body.appendChild(link)
-            link.click()
-            document.body.removeChild(link)
-            setTimeout(() => URL.revokeObjectURL(url), 1000)
-        } catch (e) {
-            console.error("Error exporting PDF:", e)
-            toast({
-                title: "Error al exportar PDF",
-                description: "No se pudo generar el documento PDF.",
-                variant: "error",
-            })
-        } finally {
-            setExportLoading(false)
         }
     }
 
@@ -250,15 +221,11 @@ export function QuoteDetailDialog({
 
                         {/* Acciones */}
                         <div className="flex flex-wrap gap-2 border-t pt-4">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleExportPdf}
-                                disabled={exportLoading}
-                            >
-                                <FileDown className="h-4 w-4 mr-1.5" />
-                                {exportLoading ? "Generando PDF..." : "Exportar PDF"}
+                            <Button asChild variant="outline" size="sm">
+                                <a href={`/api/cotizaciones/${quote.id}/pdf`}>
+                                    <FileDown className="h-4 w-4 mr-1.5" />
+                                    Exportar PDF
+                                </a>
                             </Button>
                             {(quote.status === "BORRADOR" || quote.status === "ENVIADA") && (
                                 <Button
