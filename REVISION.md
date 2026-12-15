@@ -712,18 +712,35 @@ Ese `--` se pasa como argumento y Next lo interpreta como directorio del proyect
 
 ---
 
-#### R-37 — No hay tests y los de TestSprite están obsoletos
+#### R-37 — Pruebas automatizadas incompletas: E2E pendientes (urgente)
 
 **Ubicación:** `testsprite_tests/`.  
-**Estado:** parcialmente resuelto (14-dic-2026). Vitest cubre numeración, transiciones, facturas vencidas, rangos de reportes, CSV, validaciones, rate limiting, permisos de correo y lectura de cuerpos; se ejecuta en CI. Los E2E con navegador siguen pendientes y `testsprite_tests/` no se usa.
+**Estado:** parcialmente resuelto (14-dic-2026). Vitest cubre numeración, transiciones, facturas vencidas, rangos de reportes, CSV, validaciones, rate limiting, permisos de correo y lectura de cuerpos; se ejecuta en CI.  
+**Pendiente urgente:** E2E con navegador (Playwright). `testsprite_tests/` sigue obsoleto y no se ejecuta.
 
-**Problema:** no hay tests unitarios, de integración ni E2E en CI. Los tests de TestSprite son de marzo, apuntan a `/contactos` y `/empresas` (rutas que ya no existen) y hablan de “módulo en desarrollo”.
+**Problema (original):** no había tests unitarios, de integración ni E2E en CI. Los tests de TestSprite son de marzo, apuntan a `/contactos` y `/empresas` (rutas que ya no existen) y hablan de “módulo en desarrollo”.
 
 **Recomendación:**
 
-- Vitest para validaciones, numeración, máquina de estados y cálculos.
-- Playwright para auth, CRUD, pipeline, cotizaciones y facturas.
+- Vitest para validaciones, numeración, máquina de estados y cálculos. ✅ hecho.
+- Playwright para auth, CRUD, pipeline, cotizaciones y facturas. ⚠️ **pendiente urgente.**
 - Eliminar o regenerar `testsprite_tests/`.
+
+**E2E pendiente (Playwright) — alcance mínimo acordado:**
+
+1. Arrancar la app real con `webServer` (`next build && next start` o `next dev`) y una base de datos de prueba (rama Neon aparte o Postgres en CI).
+2. Flujos críticos a cubrir, en este orden de valor:
+   - Login correcto y rechazo de credenciales inválidas.
+   - Crear, editar y borrar un cliente.
+   - Crear una cotización, cambiar de estado y descargar el PDF.
+   - Facturar desde una cotización (verificar que el impuesto no se duplica).
+   - Crear una factura, marcarla como enviada y comprobar `sentAt`.
+   - Exportar CSV de reportes y comprobar cabecera/contenido.
+3. Usar `getByRole`/`getByLabel` (no selectores CSS) y capturas/trace en fallo.
+4. Job de CI separado con base de datos real; mantener el job actual de `pnpm test` para unitarias.
+
+**Coste estimado:** ~1–2 h de setup + 6–8 flujos; +4–6 min de CI.  
+**Por qué es urgente:** las unitarias no detectan botones rotos, redirecciones mal puestas ni fallos de integración API↔UI↔DB; los flujos de dinero (cotización → factura → envío) no tienen hoy red de seguridad.
 
 **Esfuerzo:** alto.
 
@@ -1004,11 +1021,12 @@ No se importan desde ninguna página.
 
 ### Fase 3 — Robustez
 
-> **Estado:** completada (14-dic-2026), salvo los E2E con navegador.
+> **Estado:** completada (14-dic-2026), salvo los E2E con navegador, **pendientes y urgentes** (R-37).
 
 - [x] Redis/Upstash para rate limiting (R-21).
 - [x] Revocación de sesiones JWT (R-20).
-- [x] Tests unitarios en CI (R-37); E2E con navegador pendientes.
+- [x] Tests unitarios en CI (R-37).
+- [ ] **E2E con Playwright (R-37) — pendiente urgente.**
 - [x] Observabilidad y healthcheck (R-45).
 - [x] Limpieza de dependencias y documentación (R-42, R-43, R-26).
 
@@ -1016,9 +1034,33 @@ No se importan desde ninguna página.
 
 - **Rate limiting (R-21):** `src/lib/rate-limit.ts` mantiene la ventana deslizante en memoria y añade un backend Redis/Upstash por API REST. El bloqueo progresivo también es distribuido y las operaciones usan scripts Lua atómicos; si Redis no está configurado o falla, se registra un aviso y se usa memoria. Variables en `.env.example`.
 - **Sesiones (R-20):** ya implementado en la Fase 2 con `User.tokenVersion` y revalidación cada 5 minutos en el callback `jwt`.
-- **Pruebas (R-37):** Vitest (`vitest.config.mts`, `pnpm test`) con 46 pruebas en `src/lib/__tests__/` y un stub para `server-only`. Añadido al workflow de CI. `testsprite_tests/` sigue obsoleto y no se ejecuta.
+- **Pruebas (R-37):** Vitest (`vitest.config.mts`, `pnpm test`) con 46 pruebas en `src/lib/__tests__/` y un stub para `server-only`. Añadido al workflow de CI. **Pendiente urgente:** E2E con Playwright (login, CRUD de cliente, cotización → PDF, facturación sin doble impuesto, envío de factura y export CSV) con base de datos de prueba; alcance detallado en R-37. `testsprite_tests/` sigue obsoleto y no se ejecuta.
 - **Observabilidad (R-45):** `GET /api/health` con comprobación de base de datos, logger JSON (`LOG_LEVEL`) y `src/instrumentation.ts` para `onRequestError`.
 - **Limpieza (R-42, R-43, R-26):** eliminadas dependencias sin uso, PRD actualizado al modelo real y `AUDITORIA.md` marcada como histórica.
+
+### Fase 4 — Catálogo de productos (en implementación)
+
+> **Estado:** en implementación (14-dic-2026). Documentación aprobada; código, migración y pruebas pendientes.
+
+- [ ] Modelo `Product` en `prisma/schema.prisma` (`code` único por usuario, `name`, `description`, `unitPrice` neto, `taxRate` de referencia, `active`).
+- [ ] Validación Zod (`src/lib/validations/product.ts`), capa de datos (`src/lib/data/products.ts`) y `ProductDTO`.
+- [ ] API `GET/POST /api/productos`, `GET/PUT/DELETE /api/productos/[id]` y `GET /api/productos/siguiente-codigo`, con el mismo hardening que el resto (`auth`, `isSameOrigin`, `readJsonBody`, `mutationLimiter`, `no-store`).
+- [ ] Página `/productos` con búsqueda, paginación, crear/editar, archivar/reactivar y filtro de archivados; entrada en el sidebar.
+- [ ] Integración en `QuoteForm`: selector por línea, "Agregar desde catálogo" y aviso de IVA mixto.
+- [ ] Migración aditiva `20261214000000_fase4_products`.
+- [ ] Pruebas de validación de producto y generación del código sugerido.
+- [ ] Actualizar `PRD.md`, `README.md` y este documento al cerrar la fase.
+
+**Decisiones de diseño:**
+
+- **Sin stock:** no hay cantidades, almacenes, movimientos ni unidades de medida.
+- **Código obligatorio y único por usuario:** el formulario sugiere `PROD-001`, `PROD-002`… si se deja vacío; la unicidad la garantiza `@@unique([userId, code])`.
+- **Precio neto + IVA de referencia:** el formulario permite introducir precio neto o con IVA; en base de datos solo se guarda el neto y la tasa, y el bruto se deriva.
+- **Archivar en lugar de borrar:** `active = false` lo quita de los selectores sin romper el historial; se puede reactivar.
+- **IVA global en la cotización:** el `taxRate` del producto solo sugiere el IVA al añadir la primera línea; si se mezclan tasas, se aplica el IVA global y la UI avisa. No cambia el cálculo de totales, PDFs ni facturas.
+- **Snapshot en los ítems:** `items` (JSON) admite `productId` opcional, pero nombre y precio se copian y siguen siendo editables.
+
+**Fuera de alcance:** stock, almacenes, categorías, unidades de medida, imágenes, importación CSV, historial de precios y monedas múltiples.
 
 ---
 

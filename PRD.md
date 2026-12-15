@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — CRM Freelancer
 
 > **Última actualización:** 14 de diciembre de 2026.  
-> Este documento describe el producto tal como está implementado en `develop`; para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md).
+> Este documento describe el producto tal como está implementado en `develop`; la **Fase 4 (catálogo de productos)** se incluye como especificación y está marcada como *en implementación*. Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md).
 
 ## 1. Resumen
 
@@ -29,6 +29,7 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - **Interaction:** historial de contacto (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) ligado a cliente y/o deal.
 - **Reminder:** recordatorio de seguimiento ligado a un deal.
 - **DocumentSequence:** secuencia atómica por usuario, tipo y año para numerar cotizaciones y facturas sin colisiones.
+- **Product (Fase 4, en implementación):** catálogo de productos y servicios **sin control de stock**. Guarda `code` (único por usuario), `name`, `description`, `unitPrice` (neto) y `taxRate` de referencia. Los ítems de cotización guardan un snapshot con `productId` opcional, por lo que cambiar o archivar un producto no altera documentos ya emitidos.
 - **VerificationToken:** token de un solo uso (hash SHA-256) para verificar email o restablecer contraseña.
 
 ## 4. Funcionalidades
@@ -80,6 +81,18 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - Envío manual y envío de cotizaciones/facturas; cada envío queda registrado como interacción `EMAIL`.
 - Solo la cuenta configurada o las incluidas en `EMAIL_ALLOWED_USERS` pueden enviar.
 
+### 4.8 Productos — catálogo sin stock (Fase 4, en implementación)
+
+- CRUD de productos por usuario con **código, nombre, descripción, precio unitario neto e IVA de referencia**. No hay stock, almacenes, movimientos ni unidades de medida.
+- El código es **obligatorio y único por usuario**; el formulario sugiere uno automático (`PROD-001`, `PROD-002`…) si se deja vacío y la base de datos garantiza la unicidad.
+- El precio se puede introducir **neto o con IVA**; el otro se calcula con la tasa del producto y solo se persiste el neto para evitar inconsistencias.
+- **Archivar en lugar de borrar:** los productos archivados desaparecen de los selectores pero se conservan para el historial. Se pueden reactivar.
+- **Integración con cotizaciones:** selector de producto por línea y botón "Agregar desde catálogo" con multi-selección. Al elegir un producto se copian nombre y precio neto (editables) y se guarda `productId` como referencia.
+- **IVA global:** la cotización mantiene un único `taxRate`. El IVA del producto solo lo sugiere al añadir la primera línea; si se mezclan productos con tasas distintas, se aplica el IVA global y la UI muestra un aviso.
+- Los PDFs, correos y la facturación desde cotización no cambian: heredan los ítems y el IVA global.
+
+**Fuera de alcance de la Fase 4:** stock, almacenes, categorías, unidades de medida, imágenes, importación CSV, historial de precios y monedas múltiples.
+
 ## 5. Seguridad y calidad
 
 - Aislamiento por `userId` y validación de propiedad de relaciones (clientes, deals, cotizaciones).
@@ -94,7 +107,7 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 
 - No hay RBAC: cada cuenta es un tenant independiente.
 - El rate limiting distribuido requiere configurar Redis/Upstash; sin ello usa memoria del proceso.
-- Los ítems de cotización/factura se guardan como JSON, lo que limita reportes agregados por producto.
+- Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la Fase 4), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
 - No hay E2E automatizados con navegador; la cobertura actual es unitaria.
 - No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago.
 - El correo depende de Gmail SMTP (límite diario y posible bloqueo de puertos salientes en algunos hostings).
