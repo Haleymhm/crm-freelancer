@@ -22,6 +22,7 @@ import {
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { Button } from "@/components/ui/button"
+import { UserBadge } from "@/components/user-badge"
 
 const menuItems = [
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -41,9 +42,17 @@ function isRouteActive(pathname: string, href: string): boolean {
 
 interface SidebarProps {
     isStaff?: boolean
+    userName?: string | null
+    userEmail?: string | null
+    role?: "USER" | "STAFF"
 }
 
-export function Sidebar({ isStaff = false }: SidebarProps) {
+export function Sidebar({
+    isStaff = false,
+    userName,
+    userEmail,
+    role = "USER",
+}: SidebarProps) {
     const pathname = usePathname()
     const [collapsed, setCollapsed] = useState(false)
     const [mobileOpen, setMobileOpen] = useState(false)
@@ -87,6 +96,12 @@ export function Sidebar({ isStaff = false }: SidebarProps) {
                         CRM Freelancer
                     </Link>
                 </div>
+                <UserBadge
+                    name={userName}
+                    email={userEmail}
+                    role={role}
+                    compact
+                />
             </header>
 
             {/* Drawer móvil */}
