@@ -128,4 +128,48 @@ test.describe("Administración", () => {
             await userPage.close()
         }
     })
+
+    test("impersona una cuenta, muestra el banner y vuelve al staff", async ({
+        page,
+    }) => {
+        await loginAsStaff(page)
+        await page.goto(`/admin?q=${encodeURIComponent(E2E_TEST_USER.email)}`)
+        await expect(
+            page.getByRole("heading", { name: "Administración", exact: true })
+        ).toBeVisible()
+        await page
+            .getByRole("row", { name: new RegExp(E2E_TEST_USER.email) })
+            .getByRole("link", { name: "Ver", exact: true })
+            .click()
+
+        await page.getByRole("button", { name: "Impersonar cuenta", exact: true }).click()
+        await page
+            .getByLabel("Motivo (obligatorio)", { exact: true })
+            .fill("Revisión de soporte E2E")
+        await page
+            .getByRole("button", { name: "Iniciar impersonación", exact: true })
+            .click()
+
+        await expect(page).toHaveURL(/\/$/)
+        const banner = page.getByRole("status").filter({ hasText: "Viendo como" })
+        await expect(banner).toBeVisible()
+        await expect(banner).toContainText(E2E_TEST_USER.name)
+        await expect(banner).toContainText("Revisión de soporte E2E")
+        await expect(banner).toContainText("Expira en")
+
+        await page.goto("/admin")
+        await expect(page).toHaveURL(/\/$/)
+
+        await page
+            .getByRole("button", { name: "Salir de la impersonación", exact: true })
+            .click()
+
+        await expect(page).toHaveURL(/\/admin\/usuarios\//)
+        await expect(
+            page.getByRole("status").filter({ hasText: "Viendo como" })
+        ).toHaveCount(0)
+        await expect(
+            page.getByText("Finalizó la impersonación", { exact: true })
+        ).toBeVisible()
+    })
 })

@@ -313,6 +313,25 @@ model AdminAuditLog {
     @@map("admin_audit_logs")
 }
 
+// Sesión de impersonación iniciada por un miembro del staff.
+model AdminImpersonation {
+    id           String    @id @default(uuid())
+    actorId      String
+    actorEmail   String
+    targetUserId String
+    targetEmail  String
+    targetName   String?
+    reason       String
+    startedAt    DateTime  @default(now())
+    expiresAt    DateTime
+    endedAt      DateTime?
+    endReason    String?
+
+    @@index([actorId, startedAt])
+    @@index([targetUserId, startedAt])
+    @@map("admin_impersonations")
+}
+
 // Notas internas de soporte sobre una cuenta.
 model AdminUserNote {
     id          String   @id @default(uuid())

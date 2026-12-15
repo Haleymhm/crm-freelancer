@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/table"
 import { AdminUserActions } from "@/components/admin/admin-user-actions"
 import { AdminUserNoteForm } from "@/components/admin/admin-user-note-form"
+import { ImpersonateDialog } from "@/components/admin/impersonate-dialog"
 import { requireStaff } from "@/lib/admin/access"
 import { ADMIN_AUDIT_ACTIONS, recordAdminAudit } from "@/lib/admin/audit"
 import { adminAuditActionLabel } from "@/lib/admin/audit-labels"
@@ -52,6 +53,15 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
         listUserAudit(user.id),
         listUserNotes(user.id),
     ])
+
+    const impersonationBlockedReason =
+        user.id === staff.userId
+            ? "No puedes impersonar tu propia cuenta."
+            : user.role === "STAFF"
+              ? "No puedes impersonar a otro miembro del staff."
+              : user.suspendedAt
+                ? "Reactiva la cuenta antes de impersonarla."
+                : undefined
 
     const usage = [
         { label: "Clientes", value: user.counts.clients, icon: Users },
@@ -134,13 +144,26 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
                 <CardHeader>
                     <CardTitle className="text-lg">Acciones de soporte</CardTitle>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-4">
                     <AdminUserActions
                         userId={user.id}
                         emailVerified={user.emailVerified}
                         suspended={Boolean(user.suspendedAt)}
                         isSelf={user.id === staff.userId}
                     />
+
+                    <div className="space-y-2 border-t pt-4">
+                        <p className="text-sm text-muted-foreground">
+                            La impersonación muestra el producto como este usuario por un
+                            máximo de 30 minutos. Queda auditada y siempre hay un banner
+                            visible para salir.
+                        </p>
+                        <ImpersonateDialog
+                            userId={user.id}
+                            targetEmail={user.email}
+                            disabledReason={impersonationBlockedReason}
+                        />
+                    </div>
                 </CardContent>
             </Card>
 

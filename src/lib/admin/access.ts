@@ -4,6 +4,7 @@ import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { isStaffRole } from "@/lib/admin/roles"
+import { closeExpiredImpersonations } from "@/lib/admin/impersonation"
 import type { UserRole } from "@prisma/client"
 
 export interface StaffContext {
@@ -20,6 +21,8 @@ export interface StaffContext {
 export async function getStaffSession(): Promise<StaffContext | null> {
     const session = await auth()
     if (!session?.user?.id) return null
+    // Una sesión impersonada nunca conserva privilegios de staff.
+    if (session.impersonation) return null
 
     const user = await prisma.user.findUnique({
         where: { id: session.user.id },
@@ -42,7 +45,11 @@ export async function getStaffSession(): Promise<StaffContext | null> {
  */
 export const requireStaff = cache(async (): Promise<StaffContext> => {
     const staff = await getStaffSession()
-    if (staff) return staff
+    if (staff) {
+        // Deja auditadas las impersonaciones que vencieron sin salida manual.
+        await closeExpiredImpersonations(staff.userId)
+        return staff
+    }
 
     const session = await auth()
     if (!session?.user?.id) redirect("/login")

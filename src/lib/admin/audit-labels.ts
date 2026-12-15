@@ -8,6 +8,9 @@ const ACTION_LABELS: Record<string, string> = {
     VERIFICATION_RESENT: "Reenvió la verificación",
     PASSWORD_RESET_LINK: "Generó un enlace de restablecimiento",
     NOTE_ADDED: "Agregó una nota interna",
+    IMPERSONATION_STARTED: "Inició una impersonación",
+    IMPERSONATION_ENDED: "Finalizó la impersonación",
+    IMPERSONATION_EXPIRED: "La impersonación expiró",
 }
 
 export function adminAuditActionLabel(action: string): string {

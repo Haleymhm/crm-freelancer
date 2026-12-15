@@ -3,12 +3,13 @@ import { buildAdminUserWhere } from "@/lib/admin/search"
 import { getSessionRole, isStaffRole } from "@/lib/admin/roles"
 import { adminAuditActionLabel } from "@/lib/admin/audit-labels"
 import {
+    canImpersonateUser,
     canReactivateUser,
     canResendVerification,
     canRevokeSessions,
     canSuspendUser,
 } from "@/lib/admin/policies"
-import { adminActionSchema } from "@/lib/validations/admin"
+import { adminActionSchema, impersonationSchema } from "@/lib/validations/admin"
 
 describe("buildAdminUserWhere", () => {
     it("devuelve un filtro vacío sin búsqueda", () => {
@@ -115,6 +116,55 @@ describe("políticas de soporte", () => {
         expect(
             canResendVerification({ ...normalUser, emailVerified: new Date() }).allowed
         ).toBe(false)
+    })
+})
+
+describe("impersonación", () => {
+    const normalUser = {
+        id: "user-1",
+        role: "USER" as const,
+        suspendedAt: null,
+        emailVerified: new Date(),
+    }
+
+    it("exige un motivo de al menos 10 caracteres", () => {
+        expect(impersonationSchema.safeParse({ reason: "corto" }).success).toBe(false)
+        expect(
+            impersonationSchema.safeParse({ reason: "  Revisar factura  " }).data
+        ).toEqual({ reason: "Revisar factura" })
+        expect(
+            impersonationSchema.safeParse({ reason: "x".repeat(301) }).success
+        ).toBe(false)
+    })
+
+    it("no permite impersonar la propia cuenta ni a otro staff", () => {
+        expect(canImpersonateUser("user-1", normalUser).allowed).toBe(false)
+        expect(
+            canImpersonateUser("staff-1", { ...normalUser, role: "STAFF" }).allowed
+        ).toBe(false)
+    })
+
+    it("no permite impersonar cuentas suspendidas", () => {
+        expect(
+            canImpersonateUser("staff-1", { ...normalUser, suspendedAt: new Date() })
+                .allowed
+        ).toBe(false)
+    })
+
+    it("permite impersonar a un usuario activo", () => {
+        expect(canImpersonateUser("staff-1", normalUser)).toEqual({ allowed: true })
+    })
+
+    it("traduce las acciones de impersonación", () => {
+        expect(adminAuditActionLabel("IMPERSONATION_STARTED")).toBe(
+            "Inició una impersonación"
+        )
+        expect(adminAuditActionLabel("IMPERSONATION_ENDED")).toBe(
+            "Finalizó la impersonación"
+        )
+        expect(adminAuditActionLabel("IMPERSONATION_EXPIRED")).toBe(
+            "La impersonación expiró"
+        )
     })
 })
 

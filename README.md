@@ -73,6 +73,7 @@ El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario norm
   - **Reenviar verificación:** envía un nuevo enlace al correo pendiente (requiere SMTP configurado).
   - **Generar enlace de restablecimiento:** token de un solo uso válido 60 minutos para compartir por un canal seguro.
   - **Notas internas:** contexto de soporte visible solo para staff.
+  - **Impersonar cuenta:** inicia una sesión de hasta 30 minutos como el usuario, con motivo obligatorio. Muestra un banner permanente con cuenta atrás y salida explícita, queda auditada al iniciar, finalizar o expirar, y no concede acceso al backoffice ni permite impersonar a otro staff, a la propia cuenta o a cuentas suspendidas.
 - **Auditoría:** cada consulta al detalle y cada acción quedan registradas en `admin_audit_logs` con staff, usuario objetivo, IP, fecha y metadatos.
 - El rol se valida en la base de datos en cada acceso al backoffice; revocar `STAFF` surte efecto de inmediato. El rol de la sesión se refresca cada 5 minutos para la navegación.
 - La cabecera muestra siempre el nombre y el rol (`Staff`/`Usuario`) de la sesión actual.

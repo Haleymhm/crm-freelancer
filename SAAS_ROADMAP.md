@@ -320,9 +320,15 @@ Reglas comerciales:
 
 #### 6.3 — Impersonación controlada
 
-1. Iniciar impersonación solo desde el detalle del usuario, con motivo obligatorio.
-2. Banner visible durante la sesión impersonada y salida explícita.
-3. Caducidad corta, auditoría de inicio y fin, y bloqueo de acciones destructivas.
+**Estado:** completada (15-dic-2026).
+
+1. Iniciar impersonación solo desde el detalle del usuario, con motivo obligatorio (mínimo 10 caracteres) y validado también en el servidor.
+2. La sesión adopta la identidad del usuario objetivo, pero la fila de `AdminImpersonation` es la fuente de verdad: un usuario autenticado no puede declarar a quién impersonar.
+3. Banner fijo con nombre, correo, motivo, cuenta atrás y botón explícito para salir.
+4. Caducidad de 30 minutos: al vencer, la sesión vuelve a la identidad del staff automáticamente. Las filas vencidas se cierran y auditan al entrar al backoffice.
+5. Auditoría de inicio, fin y expiración con actor, objetivo, IP, motivo y duración (`IMPERSONATION_STARTED`, `IMPERSONATION_ENDED`, `IMPERSONATION_EXPIRED`).
+6. Acciones destructivas del backoffice bloqueadas: `requireStaff` ignora las sesiones impersonadas y no se puede impersonar a otro staff, a la propia cuenta ni a cuentas suspendidas.
+7. Pruebas: 5 unitarias nuevas (77 totales) y 1 E2E de impersonación (12 totales), con migración `20261215195722_admin_impersonation` aplicada en `crm_e2e`.
 
 #### 6.4 — Antiabuso y runbooks
 

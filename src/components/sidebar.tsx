@@ -173,7 +173,7 @@ export function Sidebar({
             <aside
                 aria-label="Barra lateral"
                 className={cn(
-                    "hidden md:flex md:h-screen md:shrink-0 md:flex-col border-r bg-card transition-[width] duration-200",
+                    "hidden md:flex md:h-full md:shrink-0 md:flex-col border-r bg-card transition-[width] duration-200",
                     collapsed ? "md:w-16" : "md:w-56"
                 )}
             >

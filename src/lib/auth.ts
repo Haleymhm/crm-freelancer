@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import bcrypt from "bcryptjs"
 import { loginLimiter, loginLockout } from "@/lib/rate-limit"
 import { isE2eMode } from "@/lib/e2e-mode"
+import type { ImpersonationSessionInfo } from "@/types/next-auth"
 
 const authSecret = process.env.AUTH_SECRET
 if (process.env.NODE_ENV === "production" && (!authSecret || authSecret.length < 32)) {
@@ -23,7 +24,7 @@ const dummyPasswordHash = "$2a$12$JzcHurjLDRykZMjslp6Cz.KGr1rpbLwBKcm5MApU5VZHdn
 // cambio de contraseña (R-20).
 const TOKEN_VERSION_CHECK_MS = 5 * 60 * 1000
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     secret: authSecret,
     trustHost: true,
     session: {
@@ -124,7 +125,49 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }),
     ],
     callbacks: {
-        async jwt({ token, user }) {
+        async jwt({ token, user, trigger, session }) {
+            if (trigger === "update") {
+                const requested = (
+                    session as { impersonation?: { id?: string } | null } | undefined
+                )?.impersonation
+
+                if (!requested) {
+                    token.impersonation = null
+                    return token
+                }
+
+                // La fila de base de datos es la fuente de verdad: el cliente no
+                // puede elegir a quién impersonar, solo pedir una fila propia.
+                const row = requested.id
+                    ? await prisma.adminImpersonation.findUnique({
+                          where: { id: requested.id },
+                      })
+                    : null
+
+                if (
+                    row &&
+                    row.actorId === token.id &&
+                    !row.endedAt &&
+                    row.expiresAt.getTime() > Date.now()
+                ) {
+                    token.impersonation = {
+                        id: row.id,
+                        actorId: row.actorId,
+                        actorEmail: row.actorEmail,
+                        targetId: row.targetUserId,
+                        targetEmail: row.targetEmail,
+                        targetName: row.targetName,
+                        reason: row.reason,
+                        startedAt: row.startedAt.getTime(),
+                        expiresAt: row.expiresAt.getTime(),
+                    }
+                } else {
+                    token.impersonation = null
+                }
+
+                return token
+            }
+
             if (user) {
                 const dbUser = await prisma.user.findUnique({
                     where: { id: user.id },
@@ -165,10 +208,27 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             return token
         },
         async session({ session, token }) {
-            if (session.user) {
-                session.user.id = token.id as string
-                session.user.role = token.role === "STAFF" ? "STAFF" : "USER"
+            if (!session.user) return session
+
+            const impersonation = token.impersonation as
+                | ImpersonationSessionInfo
+                | null
+                | undefined
+
+            if (impersonation && impersonation.expiresAt > Date.now()) {
+                // Mientras dura la impersonación, la sesión opera como el
+                // usuario objetivo, nunca como staff.
+                session.user.id = impersonation.targetId
+                session.user.email = impersonation.targetEmail
+                session.user.name = impersonation.targetName
+                session.user.role = "USER"
+                session.impersonation = impersonation
+                return session
             }
+
+            session.user.id = token.id as string
+            session.user.role = token.role === "STAFF" ? "STAFF" : "USER"
+            session.impersonation = null
             return session
         },
     },

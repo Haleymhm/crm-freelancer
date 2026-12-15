@@ -20,3 +20,13 @@ export const adminActionSchema = z.discriminatedUnion("action", [
 ])
 
 export type AdminActionInput = z.infer<typeof adminActionSchema>
+
+export const impersonationSchema = z.object({
+    reason: z
+        .string()
+        .trim()
+        .min(10, "Explica el motivo con al menos 10 caracteres")
+        .max(300, "El motivo no puede superar los 300 caracteres"),
+})
+
+export type ImpersonationInput = z.infer<typeof impersonationSchema>
