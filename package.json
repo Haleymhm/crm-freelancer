@@ -42,7 +42,7 @@
         "nodemailer": "^10.6.6",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
-        "react-hook-form": "^7.91.0",
+        "react-hook-form": "^7.93.0",
         "recharts": "^2.15.4",
         "server-only": "^0.0.1",
         "tailwind-merge": "^2.6.1",
