@@ -96,12 +96,36 @@ export async function POST(request: NextRequest) {
 
     const { dealId, items, taxRate, validUntil, notes } = parsed.data
 
-    const deal = await prisma.deal.findFirst({
-        where: { id: dealId, userId: session.user.id },
-        select: { id: true },
-    })
+    const productIds = [
+        ...new Set(
+            items
+                .map((item) => item.productId)
+                .filter((productId): productId is string => Boolean(productId))
+        ),
+    ]
+
+    const [deal, ownedProducts] = await Promise.all([
+        prisma.deal.findFirst({
+            where: { id: dealId, userId: session.user.id },
+            select: { id: true },
+        }),
+        productIds.length > 0
+            ? prisma.product.findMany({
+                  where: { id: { in: productIds }, userId: session.user.id },
+                  select: { id: true },
+              })
+            : Promise.resolve([]),
+    ])
+
     if (!deal) {
         return NextResponse.json({ error: "Deal no encontrado" }, { status: 404 })
+    }
+
+    if (ownedProducts.length !== productIds.length) {
+        return NextResponse.json(
+            { error: "Uno o más productos seleccionados no existen" },
+            { status: 400 }
+        )
     }
 
     const rate = taxRate ?? 16

@@ -1038,27 +1038,28 @@ No se importan desde ninguna página.
 - **Observabilidad (R-45):** `GET /api/health` con comprobación de base de datos, logger JSON (`LOG_LEVEL`) y `src/instrumentation.ts` para `onRequestError`.
 - **Limpieza (R-42, R-43, R-26):** eliminadas dependencias sin uso, PRD actualizado al modelo real y `AUDITORIA.md` marcada como histórica.
 
-### Fase 4 — Catálogo de productos (en implementación)
+### Fase 4 — Catálogo de productos (completada)
 
-> **Estado:** en implementación (14-dic-2026). Documentación aprobada; código, migración y pruebas pendientes.
+> **Estado:** completada (14-dic-2026). Los E2E con navegador siguen **pendientes y urgentes** (R-37).
 
-- [ ] Modelo `Product` en `prisma/schema.prisma` (`code` único por usuario, `name`, `description`, `unitPrice` neto, `taxRate` de referencia, `active`).
-- [ ] Validación Zod (`src/lib/validations/product.ts`), capa de datos (`src/lib/data/products.ts`) y `ProductDTO`.
-- [ ] API `GET/POST /api/productos`, `GET/PUT/DELETE /api/productos/[id]` y `GET /api/productos/siguiente-codigo`, con el mismo hardening que el resto (`auth`, `isSameOrigin`, `readJsonBody`, `mutationLimiter`, `no-store`).
-- [ ] Página `/productos` con búsqueda, paginación, crear/editar, archivar/reactivar y filtro de archivados; entrada en el sidebar.
-- [ ] Integración en `QuoteForm`: selector por línea, "Agregar desde catálogo" y aviso de IVA mixto.
-- [ ] Migración aditiva `20261214000000_fase4_products`.
-- [ ] Pruebas de validación de producto y generación del código sugerido.
-- [ ] Actualizar `PRD.md`, `README.md` y este documento al cerrar la fase.
+- [x] Modelo `Product` en `prisma/schema.prisma` (`code` único por usuario, `name`, `description`, `unitPrice` neto, `taxRate` de referencia, `active`).
+- [x] Validación Zod (`src/lib/validations/product.ts`), capa de datos (`src/lib/data/products.ts`) y `ProductDTO`.
+- [x] API `GET/POST /api/productos`, `GET/PUT/DELETE /api/productos/[id]` y `GET /api/productos/siguiente-codigo`, con el mismo hardening que el resto (`auth`, `isSameOrigin`, `readJsonBody`, `mutationLimiter`, `no-store`).
+- [x] Página `/productos` con búsqueda, paginación, crear/editar, archivar/reactivar y filtro de archivados; entrada en el sidebar.
+- [x] Integración en `QuoteForm`: selector por línea, "Agregar desde catálogo" y aviso de IVA mixto.
+- [x] Migración aditiva `20261214000000_fase4_products`.
+- [x] Pruebas de validación de producto, conversión de precios y generación del código sugerido.
+- [x] Actualizados `PRD.md`, `README.md` y este documento al cerrar la fase.
 
-**Decisiones de diseño:**
+**Decisiones y comportamiento implementado:**
 
 - **Sin stock:** no hay cantidades, almacenes, movimientos ni unidades de medida.
-- **Código obligatorio y único por usuario:** el formulario sugiere `PROD-001`, `PROD-002`… si se deja vacío; la unicidad la garantiza `@@unique([userId, code])`.
+- **Código obligatorio y único por usuario:** el formulario sugiere `PROD-001`, `PROD-002`…; si llega vacío al servidor, se genera el siguiente código disponible. La unicidad la garantiza `@@unique([userId, code])`.
 - **Precio neto + IVA de referencia:** el formulario permite introducir precio neto o con IVA; en base de datos solo se guarda el neto y la tasa, y el bruto se deriva.
-- **Archivar en lugar de borrar:** `active = false` lo quita de los selectores sin romper el historial; se puede reactivar.
+- **Archivar en lugar de borrar:** `DELETE` cambia `active` a `false`; `PUT` con `active: true` reactiva el producto. El historial conserva el registro.
 - **IVA global en la cotización:** el `taxRate` del producto solo sugiere el IVA al añadir la primera línea; si se mezclan tasas, se aplica el IVA global y la UI avisa. No cambia el cálculo de totales, PDFs ni facturas.
-- **Snapshot en los ítems:** `items` (JSON) admite `productId` opcional, pero nombre y precio se copian y siguen siendo editables.
+- **Snapshot en los ítems:** `items` (JSON) admite `productId` opcional, pero nombre y precio se copian y siguen siendo editables. El servidor comprueba que los productos referenciados pertenezcan al usuario.
+- **Aislamiento:** listado, detalle, edición, archivado y reactivación se limitan por `userId`; los productos archivados no aparecen en los selectores.
 
 **Fuera de alcance:** stock, almacenes, categorías, unidades de medida, imágenes, importación CSV, historial de precios y monedas múltiples.
 

@@ -6,6 +6,7 @@ const isoDateSchema = z
     .refine((value) => !Number.isNaN(Date.parse(value)), "Fecha inválida")
 
 export const quoteItemSchema = z.object({
+    productId: z.string().trim().min(1).max(100).nullable().optional(),
     description: z.string().trim().min(1, "La descripción es requerida").max(500),
     quantity: z.number().finite().positive("La cantidad debe ser mayor a 0").max(1_000_000),
     unitPrice: z.number().finite().positive("El precio debe ser mayor a 0").max(99_999_999.99),

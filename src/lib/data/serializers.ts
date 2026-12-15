@@ -16,7 +16,9 @@ import type {
     QuoteDTO,
     QuoteSummaryDTO,
     ReminderDTO,
+    ProductDTO,
 } from "@/types/crm"
+import { grossPriceFromNet } from "@/lib/products/pricing"
 
 type DecimalLike = Prisma.Decimal | number | string
 
@@ -42,11 +44,13 @@ export function serializeLineItems(raw: unknown): LineItemDTO[] {
         const unitPrice = Number(item.unitPrice ?? 0)
         const total =
             item.total !== undefined ? Number(item.total) : quantity * unitPrice
+        const productId = typeof item.productId === "string" ? item.productId : null
         return {
             description: String(item.description ?? ""),
             quantity: Number.isFinite(quantity) ? quantity : 0,
             unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
             total: Number.isFinite(total) ? total : 0,
+            productId,
         }
     })
 }
@@ -78,6 +82,36 @@ export function serializeClient(row: RawClientRow): ClientDTO {
         website: row.website,
         address: row.address,
         notes: row.notes,
+        createdAt: toIso(row.createdAt),
+        updatedAt: toIso(row.updatedAt),
+    }
+}
+
+export interface RawProductRow {
+    id: string
+    code: string
+    name: string
+    description: string | null
+    unitPrice: DecimalLike
+    taxRate: DecimalLike
+    active: boolean
+    createdAt: Date
+    updatedAt: Date
+}
+
+export function serializeProduct(row: RawProductRow): ProductDTO {
+    const unitPrice = toNumber(row.unitPrice)
+    const taxRate = toNumber(row.taxRate)
+
+    return {
+        id: row.id,
+        code: row.code,
+        name: row.name,
+        description: row.description,
+        unitPrice,
+        grossPrice: grossPriceFromNet(unitPrice, taxRate),
+        taxRate,
+        active: row.active,
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),
     }

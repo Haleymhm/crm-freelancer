@@ -11,6 +11,7 @@ export interface LineItemDTO {
     quantity: number
     unitPrice: number
     total: number
+    productId: string | null
 }
 
 export interface ClientOptionDTO {
@@ -30,6 +31,19 @@ export interface ClientDTO {
     website: string | null
     address: string | null
     notes: string | null
+    createdAt: string
+    updatedAt: string
+}
+
+export interface ProductDTO {
+    id: string
+    code: string
+    name: string
+    description: string | null
+    unitPrice: number
+    grossPrice: number
+    taxRate: number
+    active: boolean
     createdAt: string
     updatedAt: string
 }

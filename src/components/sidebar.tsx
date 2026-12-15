@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 import {
     LayoutDashboard,
     Users,
+    Package,
     Kanban,
     FileText,
     Receipt,
@@ -24,6 +25,7 @@ import { Button } from "@/components/ui/button"
 const menuItems = [
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
     { href: "/clientes", label: "Clientes", icon: Users },
+    { href: "/productos", label: "Productos", icon: Package },
     { href: "/pipeline", label: "Seguimiento", icon: Kanban },
     { href: "/cotizaciones", label: "Cotizaciones", icon: FileText },
     { href: "/facturas", label: "Facturas", icon: Receipt },

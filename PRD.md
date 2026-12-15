@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — CRM Freelancer
 
 > **Última actualización:** 14 de diciembre de 2026.  
-> Este documento describe el producto tal como está implementado en `develop`; la **Fase 4 (catálogo de productos)** se incluye como especificación y está marcada como *en implementación*. Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md).
+> Este documento describe el producto tal como está implementado en `develop`; la **Fase 4 (catálogo de productos)** está completada. Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md).
 
 ## 1. Resumen
 
@@ -29,7 +29,7 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - **Interaction:** historial de contacto (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) ligado a cliente y/o deal.
 - **Reminder:** recordatorio de seguimiento ligado a un deal.
 - **DocumentSequence:** secuencia atómica por usuario, tipo y año para numerar cotizaciones y facturas sin colisiones.
-- **Product (Fase 4, en implementación):** catálogo de productos y servicios **sin control de stock**. Guarda `code` (único por usuario), `name`, `description`, `unitPrice` (neto) y `taxRate` de referencia. Los ítems de cotización guardan un snapshot con `productId` opcional, por lo que cambiar o archivar un producto no altera documentos ya emitidos.
+- **Product (Fase 4 completada):** catálogo de productos y servicios **sin control de stock**. Guarda `code` (único por usuario), `name`, `description`, `unitPrice` (neto) y `taxRate` de referencia. Los ítems de cotización guardan un snapshot con `productId` opcional, por lo que cambiar o archivar un producto no altera documentos ya emitidos.
 - **VerificationToken:** token de un solo uso (hash SHA-256) para verificar email o restablecer contraseña.
 
 ## 4. Funcionalidades
@@ -81,7 +81,7 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - Envío manual y envío de cotizaciones/facturas; cada envío queda registrado como interacción `EMAIL`.
 - Solo la cuenta configurada o las incluidas en `EMAIL_ALLOWED_USERS` pueden enviar.
 
-### 4.8 Productos — catálogo sin stock (Fase 4, en implementación)
+### 4.8 Productos — catálogo sin stock (Fase 4, completada)
 
 - CRUD de productos por usuario con **código, nombre, descripción, precio unitario neto e IVA de referencia**. No hay stock, almacenes, movimientos ni unidades de medida.
 - El código es **obligatorio y único por usuario**; el formulario sugiere uno automático (`PROD-001`, `PROD-002`…) si se deja vacío y la base de datos garantiza la unicidad.

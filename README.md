@@ -9,7 +9,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Pipeline de Ventas Kanban (`/pipeline`):** Tablero visual interactivo con etapas (`PROSPECTO`, `CONTACTADO`, `PROPUESTA_ENVIADA`, `NEGOCIACION`, `CERRADO_GANADO`, `CERRADO_PERDIDO`).
 - **Cotizaciones y Propuestas (`/cotizaciones`):** Creación con líneas de servicio, cálculo de impuestos en servidor, máquina de estados (`BORRADOR` → `ENVIADA` / `RECHAZADA` → `ACEPTADA`), sincronización automática con el Deal y exportación a PDF.
 - **Facturación (`/facturas`):** Generación de facturas desde deals o cotizaciones, control de estados (`PENDIENTE`, `PAGADA`, `VENCIDA`, `CANCELADA`), marcado automático de vencidas y PDF descargable.
-- **Catálogo de Productos (`/productos`) — Fase 4, en implementación:** productos y servicios **sin control de stock**, con código único por usuario, nombre, descripción, precio neto e IVA de referencia. Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
+- **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por usuario, nombre, descripción, precio neto e IVA de referencia. Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
 - **Correos (`/correos`):** Envío de cotizaciones y facturas en PDF por Gmail SMTP, compositor de correos manuales y registro automático de cada envío como interacción `EMAIL`.
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
 - **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
@@ -35,7 +35,7 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - `GET/POST /api/deals`, `PATCH/DELETE /api/deals/[id]` — Gestión de oportunidades y etapas.
 - `GET/POST /api/cotizaciones`, `GET/PUT/PATCH/DELETE /api/cotizaciones/[id]` — Cotizaciones y transiciones de estado.
 - `GET/POST /api/facturas`, `GET/PATCH/DELETE /api/facturas/[id]` — Facturas y transiciones de estado.
-- `GET/POST /api/productos`, `GET/PUT/DELETE /api/productos/[id]`, `GET /api/productos/siguiente-codigo` — Catálogo de productos sin stock (Fase 4, en implementación).
+- `GET/POST /api/productos`, `GET/PUT/DELETE /api/productos/[id]`, `GET /api/productos/siguiente-codigo` — Catálogo de productos sin stock (Fase 4); `DELETE` archiva y `PUT` permite reactivar.
 - `GET/POST /api/interacciones`, `DELETE /api/interacciones/[id]` — Historial de interacciones.
 - `GET/POST /api/recordatorios`, `PATCH/DELETE /api/recordatorios/[id]` — Recordatorios de seguimiento.
 - `GET /api/reportes/revenue`, `/api/reportes/conversion`, `/api/reportes/stages` — Métricas de reportes (aceptan `from` y `to` en formato `YYYY-MM-DD`).
@@ -148,7 +148,7 @@ APP_URL="http://localhost:3000"
 
 ## 🧪 Pruebas
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo y lectura de cuerpos HTTP. La Fase 4 añadirá pruebas de validación de productos y de generación del código sugerido.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP y catálogo de productos. La suite actual contiene **54 pruebas** e incluye validación de productos, conversión de precios y generación del código sugerido.
 
 ```bash
 pnpm test
@@ -178,7 +178,7 @@ Para revisar el estado: `pnpm exec prisma migrate status`. Si la base ya existí
 
 La migración `20261213000000_fase2_email_auth` añade `users.emailVerified`, `users.tokenVersion`, `invoices.sentAt` y la tabla `verification_tokens`.
 
-La Fase 4 (en implementación) añadirá la migración `20261214000000_fase4_products` con la tabla `products`; es aditiva y no modifica `quotes` ni `invoices`.
+La migración `20261214000000_fase4_products` añade la tabla `products`; es aditiva y no modifica `quotes` ni `invoices`. Las referencias de producto en cotizaciones se guardan como `productId` opcional dentro del JSON `items`, sin normalizar las líneas.
 
 ## 🤝 Reglas de Contribución y Codificación
 
