@@ -10,6 +10,8 @@ import { listQuotes, quoteSelect } from "@/lib/data/quotes"
 import { resolveTenantScope } from "@/lib/workspaces/context"
 import { tenantFilter } from "@/lib/workspaces/scope"
 import { calculateLineTotal, calculateTotals } from "@/lib/money"
+import { checkResourceLimit } from "@/lib/usage"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -115,6 +117,9 @@ export async function POST(request: NextRequest) {
             { status: 400 }
         )
     }
+
+    const limit = await checkResourceLimit(scope.workspaceId, "quotes")
+    if (!limit.allowed) return limitReachedResponse(limit)
 
     const rate = taxRate ?? 19
     const { subtotal, tax, total } = calculateTotals(items, rate)

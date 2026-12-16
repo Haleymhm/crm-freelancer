@@ -6,7 +6,9 @@ import { DollarSign, FileText, Users, ArrowUpRight, ArrowDownRight } from "lucid
 import { formatCurrency } from "@/lib/utils"
 import { RecentActivities } from "@/components/dashboard/recent-activities"
 import { PendingReminders } from "@/components/dashboard/pending-reminders"
+import { BillingUsageCard } from "@/components/billing/billing-usage-card"
 import { getRecentInteractions, getPendingReminders } from "@/lib/dashboard-data"
+import { getBillingOverview } from "@/lib/usage"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Plus, UserPlus, Kanban } from "lucide-react"
@@ -88,9 +90,12 @@ export default async function DashboardPage() {
     const scope = await getTenantScope()
     if (!scope) return null
 
-    const stats = await getDashboardStats(scope)
-    const recentInteractions = await getRecentInteractions(scope)
-    const pendingReminders = await getPendingReminders(scope)
+    const [stats, recentInteractions, pendingReminders, billing] = await Promise.all([
+        getDashboardStats(scope),
+        getRecentInteractions(scope),
+        getPendingReminders(scope),
+        getBillingOverview(scope.workspaceId),
+    ])
 
     return (
         <div className="space-y-6">
@@ -136,6 +141,8 @@ export default async function DashboardPage() {
                     href="/clientes"
                 />
             </div>
+
+            {billing ? <BillingUsageCard overview={billing} /> : null}
 
             {/* Quick Actions */}
             <Card>

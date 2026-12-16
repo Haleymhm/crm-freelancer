@@ -7,6 +7,8 @@ import { markOverdueInvoices } from "@/lib/invoices/status"
 import { roundMoney } from "@/lib/money"
 import { resolveTenantScope } from "@/lib/workspaces/context"
 import { tenantFilter } from "@/lib/workspaces/scope"
+import { checkResourceLimit, recordUsageEvent } from "@/lib/usage"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 function isoDate(value: Date | null | undefined): string {
     return value ? value.toISOString().slice(0, 10) : ""
@@ -22,6 +24,9 @@ export async function GET(request: NextRequest) {
         if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
+
+        const limit = await checkResourceLimit(scope.workspaceId, "exports")
+        if (!limit.allowed) return limitReachedResponse(limit)
 
         const { searchParams } = new URL(request.url)
         const type = searchParams.get("type") === "invoices" ? "invoices" : "deals"
@@ -120,6 +125,13 @@ export async function GET(request: NextRequest) {
                 ])
             )
         }
+
+        await recordUsageEvent({
+            workspaceId: scope.workspaceId,
+            userId: scope.userId,
+            kind: "EXPORT",
+            metadata: { type },
+        })
 
         const suffix = [
             range.from ? range.from.toISOString().slice(0, 10) : "inicio",

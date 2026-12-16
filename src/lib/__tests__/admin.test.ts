@@ -61,6 +61,9 @@ describe("adminActionSchema", () => {
         expect(
             adminActionSchema.safeParse({ action: "AGREGAR_NOTA", body: "  Seguimiento  " })
         ).toMatchObject({ success: true })
+        expect(
+            adminActionSchema.safeParse({ action: "CAMBIAR_PLAN", plan: "PRO" }).success
+        ).toBe(true)
     })
 
     it("rechaza acciones desconocidas y notas demasiado cortas", () => {
@@ -73,6 +76,10 @@ describe("adminActionSchema", () => {
                 action: "SUSPENDER",
                 reason: "x".repeat(501),
             }).success
+        ).toBe(false)
+        expect(
+            adminActionSchema.safeParse({ action: "CAMBIAR_PLAN", plan: "ENTERPRISE" })
+                .success
         ).toBe(false)
     })
 })

@@ -195,6 +195,8 @@ Reglas comerciales:
 
 ### Fase 3 — Planes, cuotas y entitlements
 
+**Estado:** en curso (16-dic-2026).
+
 **Duración:** 1,5 semanas
 **Valor:** el producto se puede empaquetar y vender manualmente; los costos quedan acotados y aparece el primer camino de upgrade.
 
@@ -208,6 +210,21 @@ Reglas comerciales:
 6. UI: página `/precios`, indicador de uso en el dashboard y modal de upgrade.
 7. Asignación manual de planes para los primeros clientes (staff/DB).
 8. Pruebas unitarias de entitlements y E2E de límite alcanzado.
+
+**Plan de ejecución en tres subfases atómicas**
+
+1. **3.1 — Modelo, planes y entitlements:** `Plan` (`FREE`, `PRO`, `AGENCY`), `Subscription` (plan, estado, trial y periodo), `UsageEvent` para exportaciones y `workspaceId` en `email_sends`; módulos puros `plans.ts` y `entitlements.ts`, resolución de plan efectivo con trial de 14 días y migración con backfill de grandfathered.
+2. **3.2 — Enforcement y asignación manual:** `usage.ts` con conteo por workspace y ventana mensual; límites en clientes, cotizaciones, facturas, productos, correos, exportaciones y miembros; respuesta `402 LIMIT_REACHED` uniforme con `limit`, `used`, `plan` y CTA; asignación manual por backoffice (`CAMBIAR_PLAN`) y script `pnpm plan`.
+3. **3.3 — UI y cierre:** página `/precios`, indicador de uso en el dashboard con avisos al 80% y 100%, modal de upgrade, pruebas unitarias y E2E de límite alcanzado y upgrade manual; documentación cerrada.
+
+**Decisiones de diseño (en curso)**
+
+- La `Subscription` se adjunta al `Workspace` desde ya, aunque la Fase 7.4 la describía inicialmente sobre `User`: los datos y el equipo ya son del workspace (7.2/7.3) y así la cuota es compartida por el tenant sin una migración extra. La 7.4 solo tendrá que conectar Stripe y ajustar asientos.
+- Cada workspace tiene exactamente una suscripción. Los workspaces existentes al aplicar la migración quedan grandfathered en `PRO` activo; los nuevos arrancan con una prueba de 14 días de `PRO` (`TRIALING`) y al caducar resuelven como `FREE` sin borrar datos. Los límites siempre bloquean escrituras nuevas, nunca lecturas.
+- Límites por plan: `FREE` 1 miembro, 5 clientes, 3 cotizaciones/mes, 1 factura/mes, 5 productos, 20 correos/mes y 3 exportaciones/mes; `PRO` 1 miembro, clientes/productos ilimitados, 100 cotizaciones/mes, 50 facturas/mes, 500 correos/mes y 100 exportaciones/mes; `AGENCY` hasta 5 miembros, documentos, clientes, productos y exportaciones ilimitados y 2.000 correos/mes. La tabla final vive en `plans.ts`.
+- Las cuotas mensuales usan el mes calendario UTC y se cuentan por `workspaceId`, incluso con `WORKSPACES` apagado, porque el plan es del tenant. La cuota diaria antiabuso de 50 correos/24 h sigue existiendo como techo de seguridad independiente del plan.
+- La respuesta de límite es siempre `402` con `code: "LIMIT_REACHED"`, `resource`, `plan`, `limit`, `used` y `cta: { label, href: "/precios" }`. El límite de miembros se aplica al invitar y al aceptar una invitación.
+- La asignación manual cambia el plan a `ACTIVE`, limpia trial y grandfathering y queda auditada en `admin_audit_logs` como `PLAN_CHANGED`. El trial se muestra con días restantes en la UI.
 
 #### Criterios de aceptación
 

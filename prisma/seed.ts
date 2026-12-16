@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client"
 import bcrypt from "bcryptjs"
 import { buildWorkspaceSlug, personalWorkspaceName } from "../src/lib/workspaces/slug"
+import { manualSubscriptionData } from "../src/lib/billing/entitlements"
 
 const prisma = new PrismaClient()
 
@@ -120,6 +121,7 @@ async function main() {
             data: {
                 name: workspaceName,
                 slug: buildWorkspaceSlug(workspaceName, user.id),
+                subscription: { create: manualSubscriptionData("PRO") },
             },
             select: { id: true },
         })
@@ -128,6 +130,12 @@ async function main() {
         })
         workspaceId = workspace.id
     }
+
+    await prisma.subscription.upsert({
+        where: { workspaceId },
+        update: {},
+        create: { workspaceId, ...manualSubscriptionData("PRO") },
+    })
 
     console.log("Created/Found workspace:", workspaceId)
 

@@ -21,6 +21,7 @@ import { interactionSelect } from "@/lib/data/interactions"
 import { serializeInteraction } from "@/lib/data/serializers"
 import { resolveTenantScope } from "@/lib/workspaces/context"
 import { tenantFilter } from "@/lib/workspaces/scope"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 export const runtime = "nodejs"
 
@@ -97,8 +98,16 @@ export async function POST(request: NextRequest) {
             dealId = deal.id
         }
 
-        const quota = await consumeEmailQuota(scope.userId, "manual", to)
+        const quota = await consumeEmailQuota(
+            scope.userId,
+            "manual",
+            to,
+            scope.workspaceId
+        )
         if (!quota.allowed) {
+            if (quota.reason === "PLAN_LIMIT") {
+                return limitReachedResponse(quota.evaluation)
+            }
             return NextResponse.json(
                 { error: emailQuotaErrorMessage(quota) },
                 { status: 429 }

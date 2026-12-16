@@ -24,6 +24,7 @@ import { syncDealStageForQuote } from "@/lib/quotes/transitions"
 import type { QuoteStatus } from "@prisma/client"
 import { resolveTenantScope } from "@/lib/workspaces/context"
 import { tenantFilter } from "@/lib/workspaces/scope"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 export const runtime = "nodejs"
 
@@ -128,8 +129,16 @@ export async function POST(
             )
         }
 
-        const quota = await consumeEmailQuota(userId, "quote", recipient.data)
+        const quota = await consumeEmailQuota(
+            userId,
+            "quote",
+            recipient.data,
+            scope.workspaceId
+        )
         if (!quota.allowed) {
+            if (quota.reason === "PLAN_LIMIT") {
+                return limitReachedResponse(quota.evaluation)
+            }
             return NextResponse.json(
                 { error: emailQuotaErrorMessage(quota) },
                 { status: 429 }

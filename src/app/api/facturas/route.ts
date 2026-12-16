@@ -11,6 +11,8 @@ import { calculateLineTotal, calculateTotals } from "@/lib/money"
 import type { InvoiceStatus } from "@prisma/client"
 import { resolveTenantScope } from "@/lib/workspaces/context"
 import { tenantFilter } from "@/lib/workspaces/scope"
+import { checkResourceLimit } from "@/lib/usage"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -96,6 +98,9 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Cotización no encontrada" }, { status: 404 })
         }
     }
+
+    const limit = await checkResourceLimit(scope.workspaceId, "invoices")
+    if (!limit.allowed) return limitReachedResponse(limit)
 
     // Si la factura viene de una cotización, se usa el impuesto guardado en la
     // cotización en lugar del que envíe el cliente. Así no se aplica dos veces

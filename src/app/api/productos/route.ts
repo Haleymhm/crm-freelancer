@@ -14,6 +14,8 @@ import { productSchema } from "@/lib/validations/product"
 import { netPriceFromInput } from "@/lib/products/pricing"
 import { serializeProduct } from "@/lib/data/serializers"
 import { resolveTenantScope } from "@/lib/workspaces/context"
+import { checkResourceLimit } from "@/lib/usage"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -76,6 +78,9 @@ export async function POST(request: NextRequest) {
                 { status: 400 }
             )
         }
+
+        const limit = await checkResourceLimit(scope.workspaceId, "products")
+        if (!limit.allowed) return limitReachedResponse(limit)
 
         const { code, name, description, unitPrice, taxRate, priceMode, active } = parsed.data
         const finalCode = code || (await getNextProductCode(scope))

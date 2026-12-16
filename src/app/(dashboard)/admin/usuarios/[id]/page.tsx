@@ -15,11 +15,14 @@ import {
 } from "@/components/ui/table"
 import { AdminUserActions } from "@/components/admin/admin-user-actions"
 import { AdminUserNoteForm } from "@/components/admin/admin-user-note-form"
+import { AdminUserPlanForm } from "@/components/admin/admin-user-plan-form"
 import { ImpersonateDialog } from "@/components/admin/impersonate-dialog"
 import { requireStaff } from "@/lib/admin/access"
 import { ADMIN_AUDIT_ACTIONS, recordAdminAudit } from "@/lib/admin/audit"
 import { adminAuditActionLabel } from "@/lib/admin/audit-labels"
 import { getAdminUserDetail, listUserAudit, listUserNotes } from "@/lib/admin/users"
+import { getAdminUserPlan } from "@/lib/billing/subscription"
+import { getPlanDefinition } from "@/lib/billing/plans"
 import { formatDateTime } from "@/lib/utils"
 
 export const dynamic = "force-dynamic"
@@ -49,9 +52,10 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
         ip,
     })
 
-    const [audit, notes] = await Promise.all([
+    const [audit, notes, plan] = await Promise.all([
         listUserAudit(user.id),
         listUserNotes(user.id),
+        getAdminUserPlan(user.id),
     ])
 
     const impersonationBlockedReason =
@@ -137,6 +141,48 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
                             </div>
                         )}
                     </dl>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="text-lg">Plan y facturación</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                    {plan ? (
+                        <>
+                            <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                                <div>
+                                    <dt className="text-muted-foreground">Plan efectivo</dt>
+                                    <dd className="font-medium">
+                                        {getPlanDefinition(plan.plan).name}
+                                        {plan.grandfathered ? " (grandfathered)" : ""}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-muted-foreground">Estado</dt>
+                                    <dd className="font-medium">{plan.status}</dd>
+                                </div>
+                                <div>
+                                    <dt className="text-muted-foreground">Workspace</dt>
+                                    <dd className="font-medium">{plan.workspaceName}</dd>
+                                </div>
+                                <div>
+                                    <dt className="text-muted-foreground">Trial</dt>
+                                    <dd className="font-medium">
+                                        {plan.trialEndsAt
+                                            ? formatDateTime(plan.trialEndsAt)
+                                            : "Sin trial"}
+                                    </dd>
+                                </div>
+                            </dl>
+                            <AdminUserPlanForm userId={user.id} plan={plan.plan} />
+                        </>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            El usuario aún no tiene workspace asignado.
+                        </p>
+                    )}
                 </CardContent>
             </Card>
 

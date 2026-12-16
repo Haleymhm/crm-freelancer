@@ -31,20 +31,33 @@ import {
     invitationUrl,
     sendWorkspaceInvitationEmail,
 } from "./invitation-email"
+import {
+    buildLimitReachedPayload,
+    evaluateResourceLimit,
+    type LimitEvaluation,
+} from "@/lib/billing/entitlements"
+import { resolveWorkspaceSubscription } from "@/lib/billing/subscription"
+import { checkResourceLimit } from "@/lib/usage"
 
 export interface WorkspaceServiceFailure {
     ok: false
     code: string
     message: string
     status: number
+    payload?: unknown
 }
 
 export type WorkspaceServiceResult<T = undefined> =
     | { ok: true; data?: T }
     | WorkspaceServiceFailure
 
-function fail(code: string, message: string, status = 400): WorkspaceServiceFailure {
-    return { ok: false, code, message, status }
+function fail(
+    code: string,
+    message: string,
+    status = 400,
+    payload?: unknown
+): WorkspaceServiceFailure {
+    return { ok: false, code, message, status, payload }
 }
 
 function emailNotConfigured(): WorkspaceServiceFailure {
@@ -131,6 +144,12 @@ export async function createInvitation({
                 ? 409
                 : 400
         )
+    }
+
+    const memberLimit = await checkResourceLimit(actor.workspaceId, "members")
+    if (!memberLimit.allowed) {
+        const payload = buildLimitReachedPayload(memberLimit)
+        return fail("LIMIT_REACHED", payload.error, 402, payload)
     }
 
     const { token, tokenHash, expiresAt } = createInvitationToken()
@@ -442,7 +461,31 @@ export async function acceptInvitation({
     }
 
     const now = new Date()
+    const { effectivePlan } = await resolveWorkspaceSubscription(
+        invitation.workspaceId,
+        now
+    )
     const accepted = await prisma.$transaction(async (tx) => {
+        const existingMembership = await tx.membership.findUnique({
+            where: {
+                workspaceId_userId: {
+                    workspaceId: invitation.workspaceId,
+                    userId,
+                },
+            },
+            select: { id: true },
+        })
+
+        if (!existingMembership) {
+            const used = await tx.membership.count({
+                where: { workspaceId: invitation.workspaceId },
+            })
+            const evaluation = evaluateResourceLimit(effectivePlan, "members", used)
+            if (!evaluation.allowed) {
+                return { kind: "LIMIT_REACHED" as const, evaluation }
+            }
+        }
+
         const consumed = await tx.invitation.updateMany({
             where: {
                 id: invitation.id,
@@ -471,6 +514,7 @@ export async function acceptInvitation({
         })
 
         return {
+            kind: "ACCEPTED" as const,
             workspaceId: invitation.workspaceId,
             workspaceName: invitation.workspace.name,
         }
@@ -478,6 +522,12 @@ export async function acceptInvitation({
 
     if (!accepted) {
         return fail("ACCEPTED", INVITATION_REJECTION_MESSAGES.ACCEPTED, 409)
+    }
+
+    if (accepted.kind === "LIMIT_REACHED") {
+        const evaluation: LimitEvaluation = accepted.evaluation
+        const payload = buildLimitReachedPayload(evaluation)
+        return fail("LIMIT_REACHED", payload.error, 402, payload)
     }
 
     await recordWorkspaceAudit({
@@ -493,7 +543,11 @@ export async function acceptInvitation({
 
     return {
         ok: true,
-        data: { ...accepted, role: invitation.role },
+        data: {
+            workspaceId: accepted.workspaceId,
+            workspaceName: accepted.workspaceName,
+            role: invitation.role,
+        },
     }
 }
 

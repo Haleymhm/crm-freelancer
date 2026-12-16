@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client"
 import { buildWorkspaceSlug, personalWorkspaceName } from "../src/lib/workspaces/slug"
+import { initialSubscriptionData } from "../src/lib/billing/entitlements"
 
 /**
  * Gestión de workspaces y backfill.
@@ -119,7 +120,11 @@ async function backfill(): Promise<void> {
             const slug = buildWorkspaceSlug(name, user.id)
 
             const workspace = await prisma.workspace.create({
-                data: { name, slug },
+                data: {
+                    name,
+                    slug,
+                    subscription: { create: initialSubscriptionData() },
+                },
                 select: { id: true },
             })
 

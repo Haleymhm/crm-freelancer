@@ -22,6 +22,7 @@ import { invoiceSelect } from "@/lib/data/invoices"
 import { serializeInvoice, serializeLineItems } from "@/lib/data/serializers"
 import { resolveTenantScope } from "@/lib/workspaces/context"
 import { tenantFilter } from "@/lib/workspaces/scope"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 export const runtime = "nodejs"
 
@@ -125,8 +126,16 @@ export async function POST(
             )
         }
 
-        const quota = await consumeEmailQuota(userId, "invoice", recipient.data)
+        const quota = await consumeEmailQuota(
+            userId,
+            "invoice",
+            recipient.data,
+            scope.workspaceId
+        )
         if (!quota.allowed) {
+            if (quota.reason === "PLAN_LIMIT") {
+                return limitReachedResponse(quota.evaluation)
+            }
             return NextResponse.json(
                 { error: emailQuotaErrorMessage(quota) },
                 { status: 429 }

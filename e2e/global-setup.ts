@@ -2,10 +2,15 @@ import { execFileSync } from "node:child_process"
 import { PrismaClient } from "@prisma/client"
 import bcrypt from "bcryptjs"
 import { buildWorkspaceSlug, personalWorkspaceName } from "../src/lib/workspaces/slug"
+import { manualSubscriptionData } from "../src/lib/billing/entitlements"
+import type { Plan } from "../src/lib/billing/plans"
 import {
     E2E_BASELINE_CLIENT,
     E2E_BASELINE_DEAL,
     E2E_BASELINE_INVOICE,
+    E2E_BILLING_CLIENT,
+    E2E_BILLING_DEAL,
+    E2E_BILLING_USER,
     E2E_STAFF_USER,
     E2E_SUSPENDABLE_USER,
     E2E_TEAM_CLIENT,
@@ -53,6 +58,20 @@ async function ensurePersonalWorkspace(
     })
 
     return workspace.id
+}
+
+/** Fija el plan activo del workspace E2E (sin trial) para que las pruebas sean estables. */
+async function setWorkspacePlan(
+    prisma: PrismaClient,
+    workspaceId: string,
+    plan: Plan
+): Promise<void> {
+    const data = manualSubscriptionData(plan)
+    await prisma.subscription.upsert({
+        where: { workspaceId },
+        update: data,
+        create: { workspaceId, ...data },
+    })
 }
 
 async function applyMigrations(databaseUrl: string): Promise<void> {
@@ -108,6 +127,7 @@ export default async function globalSetup(): Promise<void> {
             E2E_SUSPENDABLE_USER.email,
             E2E_TEAM_OWNER.email,
             E2E_TEAM_INVITEE.email,
+            E2E_BILLING_USER.email,
         ]
         await prisma.adminAuditLog.deleteMany({
             where: { actorEmail: { in: e2eEmails } },
@@ -132,7 +152,8 @@ export default async function globalSetup(): Promise<void> {
                 role: "STAFF",
             },
         })
-        await ensurePersonalWorkspace(prisma, staff)
+        const staffWorkspaceId = await ensurePersonalWorkspace(prisma, staff)
+        await setWorkspacePlan(prisma, staffWorkspaceId, "PRO")
 
         const suspendablePassword = await bcrypt.hash(E2E_SUSPENDABLE_USER.password, 12)
         const suspendable = await prisma.user.create({
@@ -142,7 +163,8 @@ export default async function globalSetup(): Promise<void> {
                 name: E2E_SUSPENDABLE_USER.name,
             },
         })
-        await ensurePersonalWorkspace(prisma, suspendable)
+        const suspendableWorkspaceId = await ensurePersonalWorkspace(prisma, suspendable)
+        await setWorkspacePlan(prisma, suspendableWorkspaceId, "PRO")
 
         const password = await bcrypt.hash(E2E_TEST_USER.password, 12)
         const user = await prisma.user.create({
@@ -154,6 +176,7 @@ export default async function globalSetup(): Promise<void> {
             },
         })
         const workspaceId = await ensurePersonalWorkspace(prisma, user)
+        await setWorkspacePlan(prisma, workspaceId, "PRO")
 
         await prisma.client.create({
             data: {
@@ -188,6 +211,7 @@ export default async function globalSetup(): Promise<void> {
             },
         })
         const teamWorkspaceId = await ensurePersonalWorkspace(prisma, teamOwner)
+        await setWorkspacePlan(prisma, teamWorkspaceId, "AGENCY")
 
         await prisma.client.create({
             data: {
@@ -208,7 +232,42 @@ export default async function globalSetup(): Promise<void> {
                 emailVerified: new Date(),
             },
         })
-        await ensurePersonalWorkspace(prisma, teamInvitee)
+        const teamInviteeWorkspaceId = await ensurePersonalWorkspace(prisma, teamInvitee)
+        await setWorkspacePlan(prisma, teamInviteeWorkspaceId, "PRO")
+
+        const billingPassword = await bcrypt.hash(E2E_BILLING_USER.password, 12)
+        const billingUser = await prisma.user.create({
+            data: {
+                email: E2E_BILLING_USER.email,
+                password: billingPassword,
+                name: E2E_BILLING_USER.name,
+                emailVerified: new Date(),
+            },
+        })
+        const billingWorkspaceId = await ensurePersonalWorkspace(prisma, billingUser)
+        await setWorkspacePlan(prisma, billingWorkspaceId, "FREE")
+
+        await prisma.client.create({
+            data: {
+                id: E2E_BILLING_CLIENT.id,
+                userId: billingUser.id,
+                workspaceId: billingWorkspaceId,
+                name: E2E_BILLING_CLIENT.name,
+                type: "PERSONA",
+            },
+        })
+
+        await prisma.deal.create({
+            data: {
+                id: E2E_BILLING_DEAL.id,
+                userId: billingUser.id,
+                workspaceId: billingWorkspaceId,
+                clientId: E2E_BILLING_CLIENT.id,
+                title: E2E_BILLING_DEAL.title,
+                value: E2E_BILLING_DEAL.value,
+                stage: "PROSPECTO",
+            },
+        })
 
         await prisma.invoice.create({
             data: {

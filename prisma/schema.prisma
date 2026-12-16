@@ -71,8 +71,64 @@ model Workspace {
     reminders         Reminder[]
     documentSequences DocumentSequence[]
     auditLogs         WorkspaceAuditLog[]
+    subscription      Subscription?
+    emailSends        EmailSend[]
+    usageEvents       UsageEvent[]
 
     @@map("workspaces")
+}
+
+// Plan comercial contratado por un workspace. Los límites viven en
+// src/lib/billing/plans.ts y aquí solo se guarda el estado contractual.
+enum Plan {
+    FREE
+    PRO
+    AGENCY
+}
+
+enum SubscriptionStatus {
+    ACTIVE
+    TRIALING
+    PAST_DUE
+    CANCELED
+}
+
+// Suscripción única de un workspace. La Fase 3 no cobra: la asignación es
+// manual desde backoffice/CLI y el trial de 14 días se resuelve al leer.
+model Subscription {
+    id                 String             @id @default(uuid())
+    workspaceId        String             @unique
+    plan               Plan               @default(FREE)
+    status             SubscriptionStatus @default(ACTIVE)
+    trialEndsAt        DateTime?
+    currentPeriodStart DateTime
+    currentPeriodEnd   DateTime
+    canceledAt         DateTime?
+    grandfathered      Boolean            @default(false)
+    createdAt          DateTime           @default(now())
+    updatedAt          DateTime           @updatedAt
+
+    workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+    @@index([plan, status])
+    @@map("subscriptions")
+}
+
+// Registro de consumo no derivable de una tabla de negocio (por ahora,
+// exportaciones CSV). Los conteos de clientes, documentos, productos,
+// miembros y correos se calculan sobre sus tablas.
+model UsageEvent {
+    id          String   @id @default(uuid())
+    workspaceId String
+    userId      String?
+    kind        String
+    metadata    Json?
+    createdAt   DateTime @default(now())
+
+    workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+    @@index([workspaceId, kind, createdAt])
+    @@map("usage_events")
 }
 
 // Rol dentro de un workspace. OWNER administra la facturación y la propiedad.
@@ -453,15 +509,18 @@ model AdminImpersonation {
 
 // Registro de envíos de correo para aplicar cuotas y detectar abuso.
 model EmailSend {
-    id        String   @id @default(uuid())
-    userId    String
-    kind      String
-    recipient String
-    createdAt DateTime @default(now())
+    id          String   @id @default(uuid())
+    userId      String
+    workspaceId String?
+    kind        String
+    recipient   String
+    createdAt   DateTime @default(now())
 
-    user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
     @@index([userId, createdAt])
+    @@index([workspaceId, createdAt])
     @@map("email_sends")
 }
 

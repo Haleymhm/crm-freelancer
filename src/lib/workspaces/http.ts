@@ -14,8 +14,13 @@ export function workspaceJsonError(message: string, status: number): NextRespons
 }
 
 export function serviceFailureResponse(failure: WorkspaceServiceFailure): NextResponse {
+    const payload =
+        failure.payload && typeof failure.payload === "object"
+            ? (failure.payload as Record<string, unknown>)
+            : null
+
     return NextResponse.json(
-        { error: failure.message, code: failure.code },
+        { ...(payload ?? {}), error: failure.message, code: failure.code },
         { status: failure.status, headers: workspaceNoStoreHeaders }
     )
 }

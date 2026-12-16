@@ -20,6 +20,7 @@ import {
     PanelLeftOpen,
     ShieldCheck,
     UsersRound,
+    CreditCard,
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { Button } from "@/components/ui/button"
@@ -35,6 +36,7 @@ const menuItems = [
     { href: "/facturas", label: "Facturas", icon: Receipt },
     { href: "/correos", label: "Correos", icon: Mail },
     { href: "/reportes", label: "Reportes", icon: BarChart3 },
+    { href: "/precios", label: "Precios", icon: CreditCard },
     { href: "/equipo", label: "Equipo", icon: UsersRound },
 ]
 

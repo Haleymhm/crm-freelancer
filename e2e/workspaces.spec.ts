@@ -136,7 +136,21 @@ test.describe("Workspaces", () => {
                     memberships: {
                         select: {
                             role: true,
-                            workspace: { select: { id: true, name: true, slug: true } },
+                            workspace: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                    slug: true,
+                                    subscription: {
+                                        select: {
+                                            plan: true,
+                                            status: true,
+                                            trialEndsAt: true,
+                                            grandfathered: true,
+                                        },
+                                    },
+                                },
+                            },
                         },
                     },
                 },
@@ -149,6 +163,16 @@ test.describe("Workspaces", () => {
             expect(user?.memberships[0]?.workspace.slug).toMatch(
                 /^usuario-workspace-e2e-[0-9a-f]{8}$/
             )
+
+            const subscription = user?.memberships[0]?.workspace.subscription
+            expect(subscription?.plan).toBe("PRO")
+            expect(subscription?.status).toBe("TRIALING")
+            expect(subscription?.grandfathered).toBe(false)
+            const trialDays =
+                (subscription!.trialEndsAt!.getTime() - Date.now()) /
+                (24 * 60 * 60 * 1000)
+            expect(trialDays).toBeGreaterThan(13)
+            expect(trialDays).toBeLessThanOrEqual(14)
 
             // La página de registro sigue funcionando con normalidad.
             await page.goto("/registro")

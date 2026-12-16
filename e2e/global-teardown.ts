@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client"
 import {
+    E2E_BILLING_USER,
     E2E_STAFF_USER,
     E2E_SUSPENDABLE_USER,
     E2E_TEAM_INVITEE,
@@ -22,6 +23,7 @@ export default async function globalTeardown(): Promise<void> {
             E2E_SUSPENDABLE_USER.email,
             E2E_TEAM_OWNER.email,
             E2E_TEAM_INVITEE.email,
+            E2E_BILLING_USER.email,
         ]
         await prisma.adminAuditLog.deleteMany({
             where: { actorEmail: { in: e2eEmails } },

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import type { Prisma as PrismaTypes } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { buildWorkspaceSlug, personalWorkspaceName } from "./slug"
+import { initialSubscriptionData } from "@/lib/billing/entitlements"
 
 /**
  * Crea el workspace personal de un usuario con rol OWNER.
@@ -30,7 +31,11 @@ export async function ensurePersonalWorkspace(user: {
 
     try {
         const workspace = await prisma.workspace.create({
-            data: { name, slug },
+            data: {
+                name,
+                slug,
+                subscription: { create: initialSubscriptionData() },
+            },
             select: { id: true },
         })
 
@@ -79,7 +84,11 @@ export async function ensurePersonalWorkspaceTx(
     const slug = buildWorkspaceSlug(name, user.id)
 
     const workspace = await tx.workspace.create({
-        data: { name, slug },
+        data: {
+            name,
+            slug,
+            subscription: { create: initialSubscriptionData() },
+        },
         select: { id: true },
     })
 

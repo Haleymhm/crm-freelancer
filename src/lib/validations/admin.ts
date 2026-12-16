@@ -10,6 +10,10 @@ export const adminActionSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("REENVIAR_VERIFICACION") }),
     z.object({ action: z.literal("GENERAR_RESET") }),
     z.object({
+        action: z.literal("CAMBIAR_PLAN"),
+        plan: z.enum(["FREE", "PRO", "AGENCY"]),
+    }),
+    z.object({
         action: z.literal("AGREGAR_NOTA"),
         body: z
             .string()

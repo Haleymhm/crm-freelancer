@@ -7,6 +7,8 @@ import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { clientSelect, listClients } from "@/lib/data/clients"
 import { resolveTenantScope } from "@/lib/workspaces/context"
+import { checkResourceLimit } from "@/lib/usage"
+import { limitReachedResponse } from "@/lib/billing/http"
 import type { ClientType } from "@prisma/client"
 
 const noStoreHeaders = {
@@ -73,6 +75,9 @@ export async function POST(request: NextRequest) {
                 { status: 400 }
             )
         }
+
+        const limit = await checkResourceLimit(scope.workspaceId, "clients")
+        if (!limit.allowed) return limitReachedResponse(limit)
 
         const { type, name, taxId, email, phone, contactName, website, address, notes } = parsed.data
 

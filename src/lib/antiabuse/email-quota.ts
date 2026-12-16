@@ -1,6 +1,9 @@
 import "server-only"
 import { prisma } from "@/lib/prisma"
 import { ADMIN_AUDIT_ACTIONS, recordAdminAudit } from "@/lib/admin/audit"
+import { evaluateResourceLimit, type LimitEvaluation } from "@/lib/billing/entitlements"
+import { resolveWorkspaceSubscription } from "@/lib/billing/subscription"
+import { getUsageCount } from "@/lib/usage"
 
 export const EMAIL_QUOTA_WINDOW_HOURS = 24
 export const DEFAULT_DAILY_EMAIL_QUOTA = 50
@@ -23,23 +26,65 @@ export function evaluateEmailQuota(used: number, limit: number): EmailQuotaDecis
     return { allowed: used < limit, used, limit }
 }
 
-export interface EmailQuotaResult extends EmailQuotaDecision {
-    suspended: boolean
-}
+export type EmailQuotaResult =
+    | {
+          allowed: true
+          reason: "OK"
+          used: number
+          limit: number
+          suspended: false
+      }
+    | {
+          allowed: false
+          reason: "DAILY_QUOTA"
+          used: number
+          limit: number
+          suspended: boolean
+      }
+    | {
+          allowed: false
+          reason: "PLAN_LIMIT"
+          suspended: false
+          evaluation: LimitEvaluation
+      }
 
-export function emailQuotaErrorMessage(quota: EmailQuotaDecision): string {
+export function emailQuotaErrorMessage(
+    quota: Pick<EmailQuotaDecision, "limit" | "used">
+): string {
     return `Alcanzaste el límite de ${quota.limit} correos en ${EMAIL_QUOTA_WINDOW_HOURS} horas. La cuenta quedó bloqueada preventivamente; contacta a soporte.`
 }
 
 /**
- * Consume una unidad de la cuota de correo de la cuenta. Si ya se agotó, la
- * cuenta se suspende de forma automática y se audita la decisión.
+ * Consume una unidad de la cuota de correo. Primero aplica el límite mensual
+ * del plan del workspace (402 LIMIT_REACHED si se agotó) y después el techo
+ * antiabuso diario de 50 correos por usuario, que suspende la cuenta.
  */
 export async function consumeEmailQuota(
     userId: string,
     kind: string,
-    recipient: string
+    recipient: string,
+    workspaceId?: string | null
 ): Promise<EmailQuotaResult> {
+    if (workspaceId) {
+        const [resolved, usedMonthly] = await Promise.all([
+            resolveWorkspaceSubscription(workspaceId),
+            getUsageCount(workspaceId, "emails"),
+        ])
+        const evaluation = evaluateResourceLimit(
+            resolved.effectivePlan,
+            "emails",
+            usedMonthly
+        )
+        if (!evaluation.allowed) {
+            return {
+                allowed: false,
+                reason: "PLAN_LIMIT",
+                suspended: false,
+                evaluation,
+            }
+        }
+    }
+
     const limit = getDailyEmailQuota()
     const since = new Date(
         Date.now() - EMAIL_QUOTA_WINDOW_HOURS * 60 * 60 * 1000
@@ -52,14 +97,31 @@ export async function consumeEmailQuota(
     const decision = evaluateEmailQuota(used, limit)
     if (!decision.allowed) {
         await suspendForEmailAbuse(userId, used, limit)
-        return { ...decision, suspended: true }
+        return {
+            allowed: false,
+            reason: "DAILY_QUOTA",
+            used: decision.used,
+            limit: decision.limit,
+            suspended: true,
+        }
     }
 
     await prisma.emailSend.create({
-        data: { userId, kind, recipient },
+        data: {
+            userId,
+            workspaceId: workspaceId ?? null,
+            kind,
+            recipient,
+        },
     })
 
-    return { ...decision, suspended: false }
+    return {
+        allowed: true,
+        reason: "OK",
+        used: decision.used,
+        limit: decision.limit,
+        suspended: false,
+    }
 }
 
 async function suspendForEmailAbuse(

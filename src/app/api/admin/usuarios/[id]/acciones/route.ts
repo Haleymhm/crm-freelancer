@@ -15,6 +15,12 @@ import { getAppUrl } from "@/lib/email"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
+import {
+    assignWorkspacePlan,
+    ensurePrimaryWorkspaceForUser,
+    resolveWorkspaceSubscription,
+} from "@/lib/billing/subscription"
+import { getPlanDefinition } from "@/lib/billing/plans"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -186,6 +192,34 @@ export async function POST(
                         message: "Enlace generado. Caduca en 60 minutos.",
                         url,
                         expiresInMinutes: 60,
+                    },
+                    { headers: noStoreHeaders }
+                )
+            }
+
+            case "CAMBIAR_PLAN": {
+                const workspace = await ensurePrimaryWorkspaceForUser({
+                    id: target.id,
+                    name: target.name,
+                    email: target.email,
+                })
+                const previous = await resolveWorkspaceSubscription(workspace.id)
+                const updated = await assignWorkspacePlan(
+                    workspace.id,
+                    parsed.data.plan
+                )
+                await audit(ADMIN_AUDIT_ACTIONS.PLAN_CHANGED, {
+                    plan: updated.plan,
+                    previousPlan: previous.subscription.plan,
+                    previousStatus: previous.subscription.status,
+                    workspaceId: workspace.id,
+                    workspaceName: workspace.name,
+                })
+
+                return NextResponse.json(
+                    {
+                        ok: true,
+                        message: `Plan actualizado a ${getPlanDefinition(updated.plan).name}.`,
                     },
                     { headers: noStoreHeaders }
                 )

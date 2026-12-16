@@ -28,6 +28,23 @@ export const E2E_TEAM_INVITEE = {
     name: "Invitado Equipo E2E",
 } as const
 
+export const E2E_BILLING_USER = {
+    email: "e2e.billing@example.invalid",
+    password: "E2E-Billing-Password-2026!",
+    name: "Usuario Planes E2E",
+} as const
+
+export const E2E_BILLING_CLIENT = {
+    id: "e2e-billing-client",
+    name: "Cliente Planes E2E",
+} as const
+
+export const E2E_BILLING_DEAL = {
+    id: "e2e-billing-deal",
+    title: "Proyecto Planes E2E",
+    value: 500,
+} as const
+
 export const E2E_TEAM_CLIENT = {
     id: "e2e-team-client",
     name: "Cliente Equipo E2E",
