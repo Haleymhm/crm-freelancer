@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma"
 import type { InteractionDTO, PaginatedResult } from "@/types/crm"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "./pagination"
 import { serializeInteraction } from "./serializers"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const interactionSelect = {
     id: true,
@@ -19,7 +21,7 @@ export const interactionSelect = {
 } satisfies Prisma.InteractionSelect
 
 export interface ListInteractionsParams {
-    userId: string
+    scope: TenantScope
     clientId?: string | null
     dealId?: string | null
     type?: InteractionType | null
@@ -29,7 +31,7 @@ export interface ListInteractionsParams {
 }
 
 export async function listInteractions({
-    userId,
+    scope,
     clientId,
     dealId,
     type,
@@ -42,7 +44,7 @@ export async function listInteractions({
     const trimmedSearch = search?.trim()
 
     const where: Prisma.InteractionWhereInput = {
-        userId,
+        ...tenantFilter(scope),
         ...(clientId && { clientId }),
         ...(dealId && { dealId }),
         ...(type && { type }),

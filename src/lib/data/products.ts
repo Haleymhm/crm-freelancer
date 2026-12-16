@@ -5,6 +5,8 @@ import { nextProductCode } from "@/lib/products/codes"
 import type { PaginatedResult, ProductDTO } from "@/types/crm"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "./pagination"
 import { serializeProduct } from "./serializers"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export type ProductStatusFilter = "ALL" | "ACTIVE" | "ARCHIVED"
 
@@ -21,7 +23,7 @@ export const productSelect = {
 } satisfies Prisma.ProductSelect
 
 export interface ListProductsParams {
-    userId: string
+    scope: TenantScope
     search?: string | null
     status?: ProductStatusFilter | null
     cursor?: string | null
@@ -29,7 +31,7 @@ export interface ListProductsParams {
 }
 
 export async function listProducts({
-    userId,
+    scope,
     search,
     status = "ACTIVE",
     cursor,
@@ -40,7 +42,7 @@ export async function listProducts({
     const trimmedSearch = search?.trim()
 
     const where: Prisma.ProductWhereInput = {
-        userId,
+        ...tenantFilter(scope),
         ...(status === "ACTIVE" && { active: true }),
         ...(status === "ARCHIVED" && { active: false }),
         ...(trimmedSearch && {
@@ -67,9 +69,12 @@ export async function listProducts({
 }
 
 /** Obtiene el siguiente código sugerido sin reservar todavía el valor. */
-export async function getNextProductCode(userId: string): Promise<string> {
+export async function getNextProductCode(scope: TenantScope): Promise<string> {
+    // Los códigos son únicos por workspace, no por usuario: la sugerencia
+    // siempre parte de los productos del workspace activo, aunque el flag de
+    // lecturas esté apagado.
     const products = await prisma.product.findMany({
-        where: { userId },
+        where: { workspaceId: scope.workspaceId },
         select: { code: true },
     })
 

@@ -19,6 +19,8 @@ import {
 } from "@/lib/antiabuse/email-quota"
 import { interactionSelect } from "@/lib/data/interactions"
 import { serializeInteraction } from "@/lib/data/serializers"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const runtime = "nodejs"
 
@@ -29,7 +31,8 @@ export async function POST(request: NextRequest) {
         }
 
         const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(session)
+        if (!session?.user?.id || !scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
@@ -47,7 +50,7 @@ export async function POST(request: NextRequest) {
             )
         }
 
-        const { success } = await emailManualLimiter.limit(`email:manual:${session.user.id}`)
+        const { success } = await emailManualLimiter.limit(`email:manual:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Alcanzaste el límite de correos por hora." },
@@ -73,7 +76,7 @@ export async function POST(request: NextRequest) {
         let clientId: string | null = null
         if (rawClientId && rawClientId !== "none") {
             const client = await prisma.client.findFirst({
-                where: { id: rawClientId, userId: session.user.id },
+                where: { id: rawClientId, ...tenantFilter(scope) },
                 select: { id: true },
             })
             if (!client) {
@@ -85,7 +88,7 @@ export async function POST(request: NextRequest) {
         let dealId: string | null = null
         if (rawDealId && rawDealId !== "none") {
             const deal = await prisma.deal.findFirst({
-                where: { id: rawDealId, userId: session.user.id },
+                where: { id: rawDealId, ...tenantFilter(scope) },
                 select: { id: true },
             })
             if (!deal) {
@@ -94,7 +97,7 @@ export async function POST(request: NextRequest) {
             dealId = deal.id
         }
 
-        const quota = await consumeEmailQuota(session.user.id, "manual", to)
+        const quota = await consumeEmailQuota(scope.userId, "manual", to)
         if (!quota.allowed) {
             return NextResponse.json(
                 { error: emailQuotaErrorMessage(quota) },
@@ -122,7 +125,8 @@ export async function POST(request: NextRequest) {
                 notes: message,
                 clientId,
                 dealId,
-                userId: session.user.id,
+                userId: scope.userId,
+                workspaceId: scope.workspaceId,
                 interactionDate: new Date(),
             },
             select: interactionSelect,

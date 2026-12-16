@@ -6,6 +6,8 @@ import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { z } from "zod"
 import { markOverdueInvoices } from "@/lib/invoices/status"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 const invoiceStatusSchema = z.enum(["PENDIENTE", "PAGADA", "VENCIDA", "CANCELADA"])
 type InvoiceStatus = z.infer<typeof invoiceStatusSchema>
@@ -34,15 +36,15 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        await markOverdueInvoices(session.user.id)
+        await markOverdueInvoices(scope)
         const invoice = await prisma.invoice.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: {
                 id: true,
                 dealId: true,
@@ -90,13 +92,13 @@ export async function PATCH(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const { success } = await mutationLimiter.limit(`invoice:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`invoice:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -116,7 +118,7 @@ export async function PATCH(
         }
 
         const existing = await prisma.invoice.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: { id: true, status: true },
         })
 
@@ -161,13 +163,13 @@ export async function DELETE(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const { success } = await mutationLimiter.limit(`invoice:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`invoice:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -176,7 +178,7 @@ export async function DELETE(
         }
 
         const existing = await prisma.invoice.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: { id: true },
         })
 

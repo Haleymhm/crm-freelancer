@@ -5,6 +5,8 @@ import { updateReminderSchema } from "@/lib/validations/reminder"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export async function PATCH(
     request: NextRequest,
@@ -15,13 +17,13 @@ export async function PATCH(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const { success } = await mutationLimiter.limit(`reminder:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`reminder:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -41,7 +43,7 @@ export async function PATCH(
         }
 
         const updated = await prisma.reminder.updateMany({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             data: {
                 ...(parsed.data.message !== undefined && { message: parsed.data.message }),
                 ...(parsed.data.dueDate !== undefined && { dueDate: new Date(parsed.data.dueDate) }),
@@ -72,13 +74,13 @@ export async function DELETE(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const { success } = await mutationLimiter.limit(`reminder:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`reminder:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -87,7 +89,7 @@ export async function DELETE(
         }
 
         const deleted = await prisma.reminder.deleteMany({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
         })
 
         if (deleted.count === 0) {

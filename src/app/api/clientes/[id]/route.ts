@@ -5,6 +5,8 @@ import { clientSchema } from "@/lib/validations/client"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -31,8 +33,8 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
@@ -41,7 +43,7 @@ export async function GET(
         const client = await prisma.client.findFirst({
             where: {
                 id,
-                userId: session.user.id,
+                ...tenantFilter(scope),
             },
             select: clientSelect,
         })
@@ -66,13 +68,13 @@ export async function PUT(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const { success } = await mutationLimiter.limit(`client:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`client:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -96,7 +98,7 @@ export async function PUT(
         const client = await prisma.client.updateMany({
             where: {
                 id,
-                userId: session.user.id,
+                ...tenantFilter(scope),
             },
             data: {
                 type,
@@ -131,14 +133,14 @@ export async function DELETE(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
-        const { success } = await mutationLimiter.limit(`client:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`client:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -149,7 +151,7 @@ export async function DELETE(
         const client = await prisma.client.deleteMany({
             where: {
                 id,
-                userId: session.user.id,
+                ...tenantFilter(scope),
             },
         })
 

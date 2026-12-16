@@ -213,7 +213,7 @@ model Quote {
     deal      Deal       @relation(fields: [dealId], references: [id], onDelete: Cascade)
     invoices  Invoice[]
 
-    @@unique([userId, quoteNumber])
+    @@unique([workspaceId, quoteNumber])
     @@index([dealId])
     @@index([status])
     @@index([userId, createdAt])
@@ -245,7 +245,7 @@ model Product {
     user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
     workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-    @@unique([userId, code])
+    @@unique([workspaceId, code])
     @@index([userId, active, createdAt])
     @@index([workspaceId])
     @@map("products")
@@ -277,7 +277,7 @@ model Invoice {
     deal      Deal       @relation(fields: [dealId], references: [id], onDelete: Cascade)
     quote     Quote?     @relation(fields: [quoteId], references: [id], onDelete: SetNull)
 
-    @@unique([userId, invoiceNumber])
+    @@unique([workspaceId, invoiceNumber])
     @@index([dealId])
     @@index([status, dueDate])
     @@index([userId, createdAt])
@@ -348,8 +348,9 @@ model Reminder {
     @@map("reminders")
 }
 
-// Secuencias atómicas por usuario, tipo de documento y año.
-// Evita colisiones de numeración entre usuarios y al superar 999 documentos.
+// Secuencias atómicas por workspace, tipo de documento y año.
+// Evita colisiones de numeración entre workspaces, entre miembros del mismo
+// workspace y al superar 999 documentos.
 model DocumentSequence {
     id          String       @id @default(uuid())
     userId      String
@@ -362,8 +363,8 @@ model DocumentSequence {
     user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
     workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-    @@unique([userId, type, year])
-    @@index([workspaceId])
+    @@unique([workspaceId, type, year])
+    @@index([userId])
     @@map("document_sequences")
 }
 

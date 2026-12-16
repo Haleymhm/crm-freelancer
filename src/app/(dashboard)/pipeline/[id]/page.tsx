@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation"
-import { auth } from "@/lib/auth"
+import { getTenantScope } from "@/lib/workspaces/context"
 import { getDealDetail } from "@/lib/data/deals"
 import { listClientOptions } from "@/lib/data/clients"
 import { DealDetailClient } from "@/components/pipeline/deal-detail-client"
@@ -9,15 +9,15 @@ interface DealDetailPageProps {
 }
 
 export default async function DealDetailPage({ params }: DealDetailPageProps) {
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await getTenantScope()
+    if (!scope) {
         redirect("/login")
     }
 
     const { id } = await params
     const [deal, clients] = await Promise.all([
-        getDealDetail(session.user.id, id),
-        listClientOptions(session.user.id),
+        getDealDetail(scope, id),
+        listClientOptions(scope),
     ])
 
     if (!deal) {

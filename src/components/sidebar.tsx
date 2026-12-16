@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useTransition } from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import {
     LayoutDashboard,
@@ -23,6 +23,7 @@ import {
 import { signOut } from "next-auth/react"
 import { Button } from "@/components/ui/button"
 import { UserBadge } from "@/components/user-badge"
+import { switchWorkspaceAction } from "@/lib/workspaces/actions"
 
 const menuItems = [
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -40,11 +41,85 @@ function isRouteActive(pathname: string, href: string): boolean {
     return pathname === href || pathname.startsWith(`${href}/`)
 }
 
+export interface WorkspaceOption {
+    id: string
+    name: string
+}
+
 interface SidebarProps {
     isStaff?: boolean
     userName?: string | null
     userEmail?: string | null
     role?: "USER" | "STAFF"
+    workspaces?: WorkspaceOption[]
+    activeWorkspaceId?: string | null
+    workspaceLocked?: boolean
+}
+
+function WorkspaceSwitcher({
+    workspaces,
+    activeWorkspaceId,
+    locked,
+    compact = false,
+}: {
+    workspaces: WorkspaceOption[]
+    activeWorkspaceId?: string | null
+    locked: boolean
+    compact?: boolean
+}) {
+    const router = useRouter()
+    const current = activeWorkspaceId ?? workspaces[0]?.id ?? ""
+    const [error, setError] = useState<string | null>(null)
+    const [pending, startTransition] = useTransition()
+
+    if (workspaces.length === 0) return null
+
+    function handleChange(value: string) {
+        setError(null)
+        startTransition(async () => {
+            const result = await switchWorkspaceAction(value)
+            if (!result.ok) {
+                setError(result.error ?? "No se pudo cambiar el workspace.")
+                return
+            }
+            // El token se actualiza en el server action; este refresh vuelve a
+            // pedir la página con la cookie nueva para reflejar los datos.
+            router.refresh()
+        })
+    }
+
+    const selectId = compact ? "workspace-mobile" : "workspace-desktop"
+
+    return (
+        <div className={cn(compact ? "space-y-1 px-4 pb-3" : "space-y-1 border-b px-3 py-2.5")}>
+            <label
+                htmlFor={selectId}
+                className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+            >
+                Workspace
+            </label>
+            <select
+                id={selectId}
+                aria-label="Workspace activo"
+                value={current}
+                onChange={(event) => handleChange(event.target.value)}
+                disabled={locked || pending || workspaces.length < 2}
+                title={locked ? "No disponible durante una impersonación" : undefined}
+                className="w-full rounded-md border bg-background px-2 py-1.5 text-sm disabled:opacity-70"
+            >
+                {workspaces.map((workspace) => (
+                    <option key={workspace.id} value={workspace.id}>
+                        {workspace.name}
+                    </option>
+                ))}
+            </select>
+            {error ? (
+                <p role="alert" className="text-xs text-destructive">
+                    {error}
+                </p>
+            ) : null}
+        </div>
+    )
 }
 
 export function Sidebar({
@@ -52,6 +127,9 @@ export function Sidebar({
     userName,
     userEmail,
     role = "USER",
+    workspaces = [],
+    activeWorkspaceId = null,
+    workspaceLocked = false,
 }: SidebarProps) {
     const pathname = usePathname()
     const [collapsed, setCollapsed] = useState(false)
@@ -131,6 +209,14 @@ export function Sidebar({
                                 <X className="h-5 w-5" />
                             </Button>
                         </div>
+                        <div className="border-b">
+                            <WorkspaceSwitcher
+                                workspaces={workspaces}
+                                activeWorkspaceId={activeWorkspaceId}
+                                locked={workspaceLocked}
+                                compact
+                            />
+                        </div>
                         <nav aria-label="Navegación principal" className="flex-1 space-y-1 p-3">
                             {items.map((item) => {
                                 const Icon = item.icon
@@ -204,6 +290,14 @@ export function Sidebar({
                         )}
                     </Button>
                 </div>
+
+                {!collapsed ? (
+                    <WorkspaceSwitcher
+                        workspaces={workspaces}
+                        activeWorkspaceId={activeWorkspaceId}
+                        locked={workspaceLocked}
+                    />
+                ) : null}
 
                 <nav aria-label="Navegación principal" className="flex-1 space-y-1 p-2.5">
                     {items.map((item) => {

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth"
+import { resolveTenantScope } from "@/lib/workspaces/context"
 import { listClients } from "@/lib/data/clients"
 import { listDealOptions } from "@/lib/data/deals"
 import { listInteractions } from "@/lib/data/interactions"
@@ -12,17 +13,17 @@ interface CorreosPageProps {
 
 export default async function CorreosPage({ searchParams }: CorreosPageProps) {
     const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await resolveTenantScope(session)
+    if (!session?.user?.id || !scope) {
         redirect("/login")
     }
 
     const resolved = await searchParams
-    const userId = session.user.id
 
     const [clientsResult, dealOptions, emails] = await Promise.all([
-        listClients({ userId, limit: 100 }),
-        listDealOptions(userId),
-        listInteractions({ userId, type: "EMAIL", limit: 20 }),
+        listClients({ scope, limit: 100 }),
+        listDealOptions(scope),
+        listInteractions({ scope, type: "EMAIL", limit: 20 }),
     ])
 
     const emailConfigured = isEmailConfigured()

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation"
-import { auth } from "@/lib/auth"
+import { getTenantScope } from "@/lib/workspaces/context"
 import { listProducts } from "@/lib/data/products"
 import {
     ProductosClient,
@@ -15,8 +15,8 @@ interface ProductosPageProps {
 }
 
 export default async function ProductosPage({ searchParams }: ProductosPageProps) {
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await getTenantScope()
+    if (!scope) {
         redirect("/login")
     }
 
@@ -29,7 +29,7 @@ export default async function ProductosPage({ searchParams }: ProductosPageProps
             : "ACTIVE"
 
     const initialData = await listProducts({
-        userId: session.user.id,
+        scope,
         search: initialSearch,
         status: initialStatus,
         cursor: currentCursor,

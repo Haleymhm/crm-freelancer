@@ -18,6 +18,7 @@ declare module "next-auth" {
         user: {
             id: string
             role: UserRole
+            workspaceId?: string | null
         } & DefaultSession["user"]
         impersonation?: ImpersonationSessionInfo | null
     }
@@ -33,6 +34,7 @@ declare module "next-auth/jwt" {
         role?: UserRole
         tokenVersion?: number
         versionCheckedAt?: number
+        workspaceId?: string | null
         impersonation?: ImpersonationSessionInfo | null
     }
 }

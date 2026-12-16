@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation"
-import { auth } from "@/lib/auth"
+import { getTenantScope } from "@/lib/workspaces/context"
 import {
     getDealsByStage,
     getDealsConversion,
@@ -19,20 +19,19 @@ interface ReportesPageProps {
 }
 
 export default async function ReportesPage({ searchParams }: ReportesPageProps) {
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await getTenantScope()
+    if (!scope) {
         redirect("/login")
     }
 
     const resolved = await searchParams
     const range = parseDateRange(resolved.from, resolved.to)
-    const userId = session.user.id
 
     const [revenueData, conversionData, rawStages, summary] = await Promise.all([
-        getMonthlyRevenue(userId, range),
-        getDealsConversion(userId, range),
-        getDealsByStage(userId, range),
-        getReportSummary(userId, range),
+        getMonthlyRevenue(scope, range),
+        getDealsConversion(scope, range),
+        getDealsByStage(scope, range),
+        getReportSummary(scope, range),
     ])
 
     const stageData = rawStages.map((item) => ({

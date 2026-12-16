@@ -2,6 +2,8 @@ import "server-only"
 import type { ClientType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import type { ClientDTO, ClientDetailDTO, ClientOptionDTO, PaginatedResult } from "@/types/crm"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "./pagination"
 import {
     serializeClient,
@@ -26,7 +28,7 @@ export const clientSelect = {
 } satisfies Prisma.ClientSelect
 
 export interface ListClientsParams {
-    userId: string
+    scope: TenantScope
     search?: string | null
     type?: ClientType | null
     cursor?: string | null
@@ -34,7 +36,7 @@ export interface ListClientsParams {
 }
 
 export async function listClients({
-    userId,
+    scope,
     search,
     type,
     cursor,
@@ -45,7 +47,7 @@ export async function listClients({
     const trimmedSearch = search?.trim()
 
     const where: Prisma.ClientWhereInput = {
-        userId,
+        ...tenantFilter(scope),
         ...(type && { type }),
         ...(trimmedSearch && {
             OR: [
@@ -72,9 +74,9 @@ export async function listClients({
     return buildPaginatedResult(rows, take, total, serializeClient)
 }
 
-export async function listClientOptions(userId: string): Promise<ClientOptionDTO[]> {
+export async function listClientOptions(scope: TenantScope): Promise<ClientOptionDTO[]> {
     return prisma.client.findMany({
-        where: { userId },
+        where: tenantFilter(scope),
         select: { id: true, name: true, type: true },
         orderBy: { name: "asc" },
         take: 200,
@@ -82,11 +84,11 @@ export async function listClientOptions(userId: string): Promise<ClientOptionDTO
 }
 
 export async function getClientDetail(
-    userId: string,
+    scope: TenantScope,
     clientId: string
 ): Promise<ClientDetailDTO | null> {
     const client = await prisma.client.findFirst({
-        where: { id: clientId, userId },
+        where: { id: clientId, ...tenantFilter(scope) },
         select: clientSelect,
     })
 
@@ -94,7 +96,7 @@ export async function getClientDetail(
 
     const [deals, quotes, invoices, interactions] = await Promise.all([
         prisma.deal.findMany({
-            where: { userId, clientId: client.id },
+            where: { ...tenantFilter(scope), clientId: client.id },
             select: {
                 id: true,
                 title: true,
@@ -107,7 +109,7 @@ export async function getClientDetail(
             orderBy: { createdAt: "desc" },
         }),
         prisma.quote.findMany({
-            where: { userId, deal: { clientId: client.id } },
+            where: { ...tenantFilter(scope), deal: { clientId: client.id } },
             select: {
                 id: true,
                 dealId: true,
@@ -134,7 +136,7 @@ export async function getClientDetail(
             orderBy: { createdAt: "desc" },
         }),
         prisma.invoice.findMany({
-            where: { userId, deal: { clientId: client.id } },
+            where: { ...tenantFilter(scope), deal: { clientId: client.id } },
             select: {
                 id: true,
                 dealId: true,
@@ -164,7 +166,7 @@ export async function getClientDetail(
         }),
         prisma.interaction.findMany({
             where: {
-                userId,
+                ...tenantFilter(scope),
                 OR: [{ clientId: client.id }, { deal: { clientId: client.id } }],
             },
             select: {

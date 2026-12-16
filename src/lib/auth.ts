@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import bcrypt from "bcryptjs"
 import { loginLimiter, loginLockout } from "@/lib/rate-limit"
 import { isE2eMode } from "@/lib/e2e-mode"
+import type { JWT } from "next-auth/jwt"
 import type { ImpersonationSessionInfo } from "@/types/next-auth"
 
 const authSecret = process.env.AUTH_SECRET
@@ -23,6 +24,18 @@ const dummyPasswordHash = "$2a$12$JzcHurjLDRykZMjslp6Cz.KGr1rpbLwBKcm5MApU5VZHdn
 // Revalidar la versión del token cada 5 minutos para revocar sesiones tras un
 // cambio de contraseña (R-20).
 const TOKEN_VERSION_CHECK_MS = 5 * 60 * 1000
+
+function activeImpersonation(token: JWT): ImpersonationSessionInfo | null {
+    const impersonation = token.impersonation as
+        | ImpersonationSessionInfo
+        | null
+        | undefined
+
+    if (impersonation && impersonation.expiresAt > Date.now()) {
+        return impersonation
+    }
+    return null
+}
 
 export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     secret: authSecret,
@@ -127,42 +140,69 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
     callbacks: {
         async jwt({ token, user, trigger, session }) {
             if (trigger === "update") {
-                const requested = (
-                    session as { impersonation?: { id?: string } | null } | undefined
-                )?.impersonation
+                const data = (session ?? {}) as {
+                    impersonation?: { id?: string } | null
+                    user?: { workspaceId?: string | null }
+                }
+                const requestedWorkspaceId = data.user?.workspaceId
 
-                if (!requested) {
-                    token.impersonation = null
-                    return token
+                // La impersonación solo se toca si el payload la incluye; así un
+                // cambio de workspace no la borra. La fila de base de datos es la
+                // fuente de verdad: el cliente no puede elegir a quién impersonar,
+                // solo pedir una fila propia.
+                if ("impersonation" in data) {
+                    const requested = data.impersonation
+                    const row =
+                        requested?.id
+                            ? await prisma.adminImpersonation.findUnique({
+                                  where: { id: requested.id },
+                              })
+                            : null
+
+                    if (
+                        row &&
+                        row.actorId === token.id &&
+                        !row.endedAt &&
+                        row.expiresAt.getTime() > Date.now()
+                    ) {
+                        token.impersonation = {
+                            id: row.id,
+                            actorId: row.actorId,
+                            actorEmail: row.actorEmail,
+                            targetId: row.targetUserId,
+                            targetEmail: row.targetEmail,
+                            targetName: row.targetName,
+                            reason: row.reason,
+                            startedAt: row.startedAt.getTime(),
+                            expiresAt: row.expiresAt.getTime(),
+                        }
+                    } else {
+                        token.impersonation = null
+                    }
                 }
 
-                // La fila de base de datos es la fuente de verdad: el cliente no
-                // puede elegir a quién impersonar, solo pedir una fila propia.
-                const row = requested.id
-                    ? await prisma.adminImpersonation.findUnique({
-                          where: { id: requested.id },
-                      })
-                    : null
-
+                // Cambio de workspace activo: se valida contra la membership
+                // del usuario efectivo antes de guardarlo en el token. Durante
+                // una impersonación el workspace lo decide el usuario objetivo
+                // en cada petición, no el token.
                 if (
-                    row &&
-                    row.actorId === token.id &&
-                    !row.endedAt &&
-                    row.expiresAt.getTime() > Date.now()
+                    typeof requestedWorkspaceId === "string" &&
+                    requestedWorkspaceId &&
+                    !activeImpersonation(token)
                 ) {
-                    token.impersonation = {
-                        id: row.id,
-                        actorId: row.actorId,
-                        actorEmail: row.actorEmail,
-                        targetId: row.targetUserId,
-                        targetEmail: row.targetEmail,
-                        targetName: row.targetName,
-                        reason: row.reason,
-                        startedAt: row.startedAt.getTime(),
-                        expiresAt: row.expiresAt.getTime(),
+                    const membership = await prisma.membership.findUnique({
+                        where: {
+                            workspaceId_userId: {
+                                workspaceId: requestedWorkspaceId,
+                                userId: token.id as string,
+                            },
+                        },
+                        select: { workspaceId: true },
+                    })
+
+                    if (membership) {
+                        token.workspaceId = membership.workspaceId
                     }
-                } else {
-                    token.impersonation = null
                 }
 
                 return token
@@ -171,7 +211,16 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
             if (user) {
                 const dbUser = await prisma.user.findUnique({
                     where: { id: user.id },
-                    select: { tokenVersion: true, role: true, suspendedAt: true },
+                    select: {
+                        tokenVersion: true,
+                        role: true,
+                        suspendedAt: true,
+                        memberships: {
+                            select: { workspaceId: true },
+                            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                            take: 1,
+                        },
+                    },
                 })
                 if (dbUser?.suspendedAt) {
                     return null
@@ -180,6 +229,7 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
                 token.role = dbUser?.role ?? "USER"
                 token.tokenVersion = dbUser?.tokenVersion ?? 0
                 token.versionCheckedAt = Date.now()
+                token.workspaceId = dbUser?.memberships[0]?.workspaceId ?? null
                 return token
             }
 
@@ -210,22 +260,23 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
         async session({ session, token }) {
             if (!session.user) return session
 
-            const impersonation = token.impersonation as
-                | ImpersonationSessionInfo
-                | null
-                | undefined
+            const impersonation = activeImpersonation(token)
 
-            if (impersonation && impersonation.expiresAt > Date.now()) {
+            if (impersonation) {
                 // Mientras dura la impersonación, la sesión opera como el
-                // usuario objetivo, nunca como staff.
+                // usuario objetivo, nunca como staff, y el workspace activo se
+                // resuelve desde sus memberships (no del staff).
                 session.user.id = impersonation.targetId
                 session.user.email = impersonation.targetEmail
                 session.user.name = impersonation.targetName
                 session.user.role = "USER"
+                session.user.workspaceId = null
                 session.impersonation = impersonation
                 return session
             }
 
+            session.user.workspaceId =
+                typeof token.workspaceId === "string" ? token.workspaceId : null
             session.user.id = token.id as string
             session.user.role = token.role === "STAFF" ? "STAFF" : "USER"
             session.impersonation = null

@@ -6,6 +6,8 @@ import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { interactionSelect, listInteractions } from "@/lib/data/interactions"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -14,14 +16,14 @@ const noStoreHeaders = {
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { searchParams } = new URL(request.url)
         const result = await listInteractions({
-            userId: session.user.id,
+            scope,
             clientId: searchParams.get("clientId"),
             dealId: searchParams.get("dealId"),
             search: searchParams.get("q") ?? searchParams.get("search"),
@@ -42,12 +44,12 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const { success } = await mutationLimiter.limit(`interaction:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`interaction:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -71,7 +73,7 @@ export async function POST(request: NextRequest) {
         let verifiedClientId: string | null = null
         if (clientId && clientId !== "none") {
             const client = await prisma.client.findFirst({
-                where: { id: clientId, userId: session.user.id },
+                where: { id: clientId, ...tenantFilter(scope) },
                 select: { id: true },
             })
             if (!client) {
@@ -83,7 +85,7 @@ export async function POST(request: NextRequest) {
         let verifiedDealId: string | null = null
         if (dealId && dealId !== "none") {
             const deal = await prisma.deal.findFirst({
-                where: { id: dealId, userId: session.user.id },
+                where: { id: dealId, ...tenantFilter(scope) },
                 select: { id: true },
             })
             if (!deal) {
@@ -99,7 +101,8 @@ export async function POST(request: NextRequest) {
                 notes: notes || null,
                 clientId: verifiedClientId,
                 dealId: verifiedDealId,
-                userId: session.user.id,
+                userId: scope.userId,
+                workspaceId: scope.workspaceId,
                 interactionDate: interactionDate ? new Date(interactionDate) : new Date(),
             },
             select: interactionSelect,

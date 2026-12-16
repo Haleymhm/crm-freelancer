@@ -11,6 +11,8 @@ import {
     syncDealStageForQuote,
 } from "@/lib/quotes/transitions"
 import { calculateLineTotal, calculateTotals } from "@/lib/money"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 type QuoteItem = {
     productId?: string | null
@@ -57,15 +59,15 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
         const quote = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: quoteSelect,
         })
 
@@ -90,15 +92,15 @@ export async function PUT(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
         const existing = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
         })
 
         if (!existing) {
@@ -112,7 +114,7 @@ export async function PUT(
             )
         }
 
-        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`quote:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -150,7 +152,7 @@ export async function PUT(
         ]
         if (productIds.length > 0) {
             const ownedProducts = await prisma.product.findMany({
-                where: { id: { in: productIds }, userId: session.user.id },
+                where: { id: { in: productIds }, ...tenantFilter(scope) },
                 select: { id: true },
             })
             if (ownedProducts.length !== productIds.length) {
@@ -201,14 +203,14 @@ export async function PATCH(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
-        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`quote:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -229,7 +231,7 @@ export async function PATCH(
         const nextStatus = status as QuoteStatus
 
         const existing = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: { id: true, dealId: true, status: true, deal: { select: { stage: true } } },
         })
 
@@ -285,15 +287,15 @@ export async function DELETE(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
         const existing = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: { id: true, status: true },
         })
 
@@ -308,7 +310,7 @@ export async function DELETE(
             )
         }
 
-        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`quote:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },

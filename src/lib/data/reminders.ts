@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma"
 import type { PaginatedResult, ReminderDTO } from "@/types/crm"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "./pagination"
 import { serializeReminder } from "./serializers"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const reminderSelect = {
     id: true,
@@ -18,7 +20,7 @@ export const reminderSelect = {
 } satisfies Prisma.ReminderSelect
 
 export interface ListRemindersParams {
-    userId: string
+    scope: TenantScope
     dealId?: string | null
     completed?: boolean | null
     cursor?: string | null
@@ -26,7 +28,7 @@ export interface ListRemindersParams {
 }
 
 export async function listReminders({
-    userId,
+    scope,
     dealId,
     completed,
     cursor,
@@ -36,7 +38,7 @@ export async function listReminders({
     const validCursor = normalizeCursor(cursor)
 
     const where: Prisma.ReminderWhereInput = {
-        userId,
+        ...tenantFilter(scope),
         ...(dealId && { dealId }),
         ...(completed !== null && completed !== undefined && { completed }),
     }

@@ -22,6 +22,8 @@ import { quoteSelect } from "@/lib/data/quotes"
 import { serializeQuote, serializeLineItems } from "@/lib/data/serializers"
 import { syncDealStageForQuote } from "@/lib/quotes/transitions"
 import type { QuoteStatus } from "@prisma/client"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const runtime = "nodejs"
 
@@ -35,10 +37,11 @@ export async function POST(
         }
 
         const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(session)
+        if (!session?.user?.id || !scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
-        const userId = session.user.id
+        const userId = scope.userId
 
         if (!isEmailConfigured()) {
             return NextResponse.json(
@@ -75,7 +78,7 @@ export async function POST(
 
         const { id } = await params
         const quote = await prisma.quote.findFirst({
-            where: { id, userId },
+            where: { id, ...tenantFilter(scope) },
             select: {
                 id: true,
                 status: true,
@@ -206,6 +209,7 @@ export async function POST(
                         clientId: quote.deal.client?.id ?? null,
                         dealId: quote.deal.id,
                         userId,
+                        workspaceId: scope.workspaceId,
                         interactionDate: now,
                     },
                 })

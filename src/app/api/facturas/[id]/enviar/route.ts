@@ -20,6 +20,8 @@ import {
 } from "@/lib/antiabuse/email-quota"
 import { invoiceSelect } from "@/lib/data/invoices"
 import { serializeInvoice, serializeLineItems } from "@/lib/data/serializers"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const runtime = "nodejs"
 
@@ -33,10 +35,11 @@ export async function POST(
         }
 
         const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(session)
+        if (!session?.user?.id || !scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
-        const userId = session.user.id
+        const userId = scope.userId
 
         if (!isEmailConfigured()) {
             return NextResponse.json(
@@ -73,7 +76,7 @@ export async function POST(
 
         const { id } = await params
         const invoice = await prisma.invoice.findFirst({
-            where: { id, userId },
+            where: { id, ...tenantFilter(scope) },
             select: {
                 id: true,
                 status: true,
@@ -198,6 +201,7 @@ export async function POST(
                         clientId: invoice.deal.client?.id ?? null,
                         dealId: invoice.deal.id,
                         userId,
+                        workspaceId: scope.workspaceId,
                         interactionDate: now,
                     },
                 })

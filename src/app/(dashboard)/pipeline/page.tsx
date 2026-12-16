@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation"
-import { auth } from "@/lib/auth"
+import { getTenantScope } from "@/lib/workspaces/context"
 import { listDeals } from "@/lib/data/deals"
 import { listClientOptions } from "@/lib/data/clients"
 import { PipelineBoard } from "@/components/pipeline/pipeline-board"
@@ -11,8 +11,8 @@ interface PipelinePageProps {
 }
 
 export default async function PipelinePage({ searchParams }: PipelinePageProps) {
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await getTenantScope()
+    if (!scope) {
         redirect("/login")
     }
 
@@ -21,11 +21,11 @@ export default async function PipelinePage({ searchParams }: PipelinePageProps) 
 
     const [initialData, clients] = await Promise.all([
         listDeals({
-            userId: session.user.id,
+            scope,
             search: initialSearch,
             limit: 150,
         }),
-        listClientOptions(session.user.id),
+        listClientOptions(scope),
     ])
 
     return (

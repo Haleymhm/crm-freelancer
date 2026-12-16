@@ -1,7 +1,7 @@
 # Roadmap SaaS — CRM Freelancer
 
 > **Estado:** propuesta para revisión
-> **Última actualización:** 15 de diciembre de 2026
+> **Última actualización:** 16 de diciembre de 2026
 > **Estrategia:** llegar a ingresos recurrentes con un MVP mono-usuario y añadir equipos/workspaces después.
 > **Documentos relacionados:** [`PRD.md`](PRD.md), [`REVISION.md`](REVISION.md), [`README.md`](README.md)
 
@@ -383,12 +383,29 @@ Objetivo: dejar el modelo de datos listo para multi-tenant **sin cambiar el comp
 - `userId` no se elimina ni se duplica con datos de negocio: sigue siendo el autor de cada registro y permite auditar quién creó qué.
 - La 7.1 no toca la capa de datos ni la UI: el workspace todavía no es visible para el usuario. Cambiarlo de alcance es trabajo de la 7.2.
 
-#### 7.2 Contexto y lecturas (1 semana)
+#### 7.2 — Contexto y lecturas
 
-1. Incluir el workspace activo en la sesión y permitir cambiarlo.
-2. Migrar la capa de datos de `userId` a `workspaceId` detrás de `WORKSPACES`.
-3. Ajustar unicidades: numeración y códigos por workspace.
-4. Pruebas de aislamiento cruzado y E2E de cambio de workspace.
+**Estado:** completada (16-dic-2026).
+
+Objetivo: que la aplicación lea y escriba **por workspace**, no por usuario, sin cambiar el comportamiento visible mientras el flag está apagado. Es la subfase de mayor riesgo del proyecto porque mueve la capa de datos completa: cualquier consulta que se olvide de filtrar es una fuga entre tenants.
+
+1. **Contexto de tenant.** Se introduce `TenantScope` (`userId`, `workspaceId` y `mode`) resuelto desde la sesión en cada petición. El `workspaceId` se valida contra la tabla `memberships`, de modo que revocar una membership surte efecto de inmediato y un token manipulado no da acceso.
+2. **Flag `WORKSPACES`.** Con `WORKSPACES=true` las lecturas filtran por `workspaceId`; apagado (por defecto) filtran por `userId`, que es el comportamiento actual. Las escrituras **siempre** guardan `workspaceId` y `userId`, para que los datos estén completos cuando se active el flag.
+3. **Capa de datos.** Todas las funciones de `src/lib/data/*`, `dashboard-data`, `invoices/status` y la exportación de reportes reciben el `TenantScope` en lugar de un `userId`. Un único helper (`tenantFilter`) decide la columna de filtrado, así que no hay dos caminos que puedan divergir.
+4. **Numeración y códigos por workspace.** `document_sequences` pasa a tener clave `(workspaceId, type, year)` y los números de cotización y factura y el código de producto pasan a ser únicos por workspace. La numeración es una garantía de integridad, no de visibilidad, así que **no** queda detrás del flag: hoy cada workspace tiene un único miembro y el resultado es idéntico al actual.
+5. **Sesión y cambio de workspace.** El `workspaceId` activo viaja en el JWT y en la sesión. Un server action valida la membership, actualiza el token con `unstable_update` y refresca los datos; el selector del sidebar permite cambiarlo y queda bloqueado durante una impersonación.
+6. **Impersonación.** Mientras dura una impersonación el workspace activo es el del usuario objetivo, nunca el del staff. El contexto lo resuelve por la membership del usuario efectivo.
+7. **Pruebas y verificación.** 20 unitarias nuevas (124 totales) del filtro, del alcance, del contexto validado contra memberships, de la numeración y del código de producto por workspace; 2 E2E nuevos (16 totales) de aislamiento cruzado en lecturas, API y detalle, y de cambio de workspace desde el sidebar con persistencia tras recargar, con `WORKSPACES=true` en Playwright. Migración `20261216090000_fase7_workspace_context` aplicada en desarrollo y `crm_e2e`. Verificado 124/124 Vitest, 16/16 E2E, `tsc`, `lint` (1 warning preexistente), `build`, `prisma validate` y `git diff --check`.
+
+**Decisiones de diseño**
+
+- El flag solo afecta a las **lecturas**. Si afectara también a las escrituras, los datos creados con el flag apagado quedarían sin `workspaceId` y el día que se active habría que repetir el backfill.
+- El `workspaceId` se valida contra la base de datos en cada petición, aunque viaje en el JWT. Es una consulta indexada y evita que una membership revocada siga dando acceso hasta que caduque el token.
+- `workspaceId` sigue siendo **nullable** en las tablas de negocio: la migración es aditiva y no depende del orden entre `migrate deploy` y el reinicio de la aplicación. Las filas huérfanas se detectan con `pnpm workspace verify`.
+- Al pasar a clave de workspace, `document_sequences` deja de tener la unicidad por usuario. Es necesario para que un usuario que pertenezca a varios workspaces (a partir de la 7.3) pueda numerar en cada uno.
+- La migración fusiona las secuencias duplicadas por workspace conservando el valor mayor y aborta con un mensaje claro si encontrara números de documento repetidos dentro de un workspace, en lugar de reescribir numeración ya emitida.
+- La 7.2 se despliega con `WORKSPACES` apagado, de modo que el cambio de lecturas a multicuenta es una variable de entorno reversible y no requiere otra migración.
+- El workspace personal se crea en la transacción de registro y `ensurePersonalWorkspace` tolera carreras (P2002) releyendo la membership ya creada.
 
 #### 7.3 Invitaciones y roles (1 semana)
 

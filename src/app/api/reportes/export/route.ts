@@ -5,6 +5,8 @@ import { parseDateRange, rangeWhere } from "@/lib/reports/range"
 import { toCsv } from "@/lib/reports/csv"
 import { markOverdueInvoices } from "@/lib/invoices/status"
 import { roundMoney } from "@/lib/money"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 function isoDate(value: Date | null | undefined): string {
     return value ? value.toISOString().slice(0, 10) : ""
@@ -16,8 +18,8 @@ function money(value: unknown): string {
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
@@ -25,12 +27,11 @@ export async function GET(request: NextRequest) {
         const type = searchParams.get("type") === "invoices" ? "invoices" : "deals"
         const range = parseDateRange(searchParams.get("from"), searchParams.get("to"))
         const rangeFilter = rangeWhere(range)
-        const userId = session.user.id
 
         let csv: string
         if (type === "deals") {
             const deals = await prisma.deal.findMany({
-                where: { userId, ...(rangeFilter && { createdAt: rangeFilter }) },
+                where: { ...tenantFilter(scope), ...(rangeFilter && { createdAt: rangeFilter }) },
                 orderBy: { createdAt: "desc" },
                 take: 5000,
                 select: {
@@ -65,10 +66,10 @@ export async function GET(request: NextRequest) {
                 ])
             )
         } else {
-            await markOverdueInvoices(userId)
+            await markOverdueInvoices(scope)
 
             const invoices = await prisma.invoice.findMany({
-                where: { userId, ...(rangeFilter && { createdAt: rangeFilter }) },
+                where: { ...tenantFilter(scope), ...(rangeFilter && { createdAt: rangeFilter }) },
                 orderBy: { createdAt: "desc" },
                 take: 5000,
                 select: {

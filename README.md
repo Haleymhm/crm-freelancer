@@ -11,7 +11,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Pipeline de Ventas Kanban (`/pipeline`):** Tablero visual interactivo con etapas (`PROSPECTO`, `CONTACTADO`, `PROPUESTA_ENVIADA`, `NEGOCIACION`, `CERRADO_GANADO`, `CERRADO_PERDIDO`).
 - **Cotizaciones y Propuestas (`/cotizaciones`):** Creación con líneas de servicio, cálculo de impuestos en servidor, máquina de estados (`BORRADOR` → `ENVIADA` / `RECHAZADA` → `ACEPTADA`), sincronización automática con el Deal y exportación a PDF.
 - **Facturación (`/facturas`):** Generación de facturas desde deals o cotizaciones, control de estados (`PENDIENTE`, `PAGADA`, `VENCIDA`, `CANCELADA`), marcado automático de vencidas y PDF descargable.
-- **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por usuario, nombre, descripción, precio neto e IVA de referencia (19% en Chile). Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
+- **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por workspace, nombre, descripción, precio neto e IVA de referencia (19% en Chile). Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
 - **Correos (`/correos`):** Envío de cotizaciones y facturas en PDF por Gmail SMTP, compositor de correos manuales y registro automático de cada envío como interacción `EMAIL`.
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
 - **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
@@ -31,7 +31,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 
 ## 🔌 API Routes
 
-Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de recursos por `userId`, esquemas Zod con `safeParse`, protección CSRF (`Origin` / `Sec-Fetch-Site`), límites de tamaño de payload (1 MB) y cabeceras `Cache-Control: no-store`:
+Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`TenantScope`) y validan pertenencia de recursos por `workspaceId` o por `userId` según el flag `WORKSPACES`, esquemas Zod con `safeParse`, protección CSRF (`Origin` / `Sec-Fetch-Site`), límites de tamaño de payload (1 MB) y cabeceras `Cache-Control: no-store`:
 
 - `POST /api/registro` — Registro de usuarios (contraseña >= 12 caracteres, rate limiting, respuesta anti-enumeración).
 - `GET/POST /api/auth/[...nextauth]` — Autenticación con rate limiting y bloqueo progresivo tras intentos fallidos.
@@ -82,11 +82,15 @@ El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario norm
 
 ## 🏢 Workspaces y equipos
 
-Cada cuenta pertenece a un **workspace**, que agrupa los datos de negocio (clientes, deals, cotizaciones, facturas, productos, interacciones y recordatorios). Es la base del modelo multi-tenant: en la 7.1 el esquema y el backfill ya están listos, y las lecturas pasan a filtrar por workspace en la 7.2.
+Cada cuenta pertenece a un **workspace**, que agrupa los datos de negocio (clientes, deals, cotizaciones, facturas, productos, interacciones y recordatorios). Desde la 7.2 la aplicación lee y escribe **por workspace**, con el flag `WORKSPACES` como interruptor de lecturas.
 
 - **Modelos:** `workspaces` (nombre y `slug` único), `memberships` (rol `OWNER`, `ADMIN` o `MEMBER` por usuario) e `invitations` (token de un solo uso, rol y caducidad).
 - **`workspaceId` en las tablas de negocio:** es nullable y convive con `userId`, que se conserva como autor del registro para poder auditar quién creó cada cosa.
-- **Workspace personal:** toda cuenta nueva recibe el suyo con rol `OWNER` en la misma transacción que la creación del usuario, así que nunca quedan cuentas huérfanas.
+- **Contexto de tenant (`TenantScope`):** cada petición resuelve `userId`, `workspaceId` y `mode` desde la sesión. El `workspaceId` activo se valida contra `memberships` en base de datos, aunque viaje en el JWT: revocar una membership surte efecto de inmediato y un token manipulado no da acceso. Si un usuario no tiene workspace, se le crea el personal (autocuración).
+- **Flag `WORKSPACES`:** con `WORKSPACES=true` las lecturas filtran por `workspaceId`; apagado (por defecto) filtran por `userId`, que es el comportamiento previo. Las **escrituras siempre** guardan `workspaceId` y `userId`, así que los datos quedan completos al activar el flag. El servidor E2E de Playwright lo activa.
+- **Numeración y códigos por workspace:** `document_sequences` usa la clave `(workspaceId, type, year)`, y los números de cotización/factura y el código de producto son únicos por workspace. No dependen del flag: la numeración es una garantía de integridad.
+- **Workspace personal:** toda cuenta nueva recibe el suyo con rol `OWNER` en la misma transacción que la creación del usuario, así que nunca quedan cuentas huérfanas. La creación fuera de transacción tolera carreras por la restricción única releyendo la membership.
+- **Cambio de workspace:** el selector del sidebar actualiza el `workspaceId` de la sesión mediante un server action que valida la membership y refresca los datos. Durante una impersonación el workspace activo es el del usuario objetivo y el selector queda bloqueado.
 - **Backfill:** la migración `20261215211706_fase7_workspaces_schema` crea el workspace personal de cada usuario existente y asocia sus registros de negocio. Es idempotente: se puede reejecutar sin duplicar nada.
 - **Operación:** `pnpm workspace verify` informa de los registros que siguen sin workspace y `pnpm workspace backfill` los asocia (sin tocar nada si ya están correctos).
 
@@ -198,7 +202,7 @@ APP_URL="http://localhost:3000"
 
 ### Unitarias e integración
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso y workspaces (slug y plan de backfill). La suite actual contiene **104 pruebas**.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso y workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace). La suite actual contiene **124 pruebas**.
 
 ```bash
 pnpm test
@@ -208,7 +212,7 @@ Se ejecutan también en CI en cada push y pull request. La configuración está 
 
 ### E2E con Playwright
 
-La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **9 flujos**:
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **16 pruebas** sobre los flujos críticos:
 
 - login válido e inválido;
 - registro con un dominio de correo desechable;
@@ -217,7 +221,8 @@ La suite E2E ejecuta la aplicación real en modo producción y usa una base de d
 - facturar desde una cotización sin duplicar el impuesto;
 - crear y enviar una factura, comprobando `sentAt`;
 - exportar deals y facturas a CSV y validar cabecera y contenido;
-- administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`.
+- administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`;
+- workspaces: aislamiento entre workspaces en lecturas, API y detalle ajeno, y cambio de workspace desde el sidebar con datos refrescados y persistentes tras recargar.
 
 ```bash
 # Instala el navegador una vez
@@ -228,7 +233,7 @@ E2E_DATABASE_URL="postgresql://user:password@localhost:5432/crm_e2e?schema=publi
   pnpm run test:e2e
 ```
 
-`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea un usuario/cliente/deal de prueba y lo elimina al terminar. El transporte SMTP se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`; Playwright configura ambas variables en su servidor web.
+`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea un usuario/cliente/deal de prueba y lo elimina al terminar. El transporte SMTP se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`, y Playwright activa `WORKSPACES=true` en su servidor web.
 
 En fallos se guardan captura, vídeo y trace en `test-results/`, además de un informe HTML en `playwright-report/`. En CI se ejecutan en un job separado con PostgreSQL 16 como servicio y se suben los diagnósticos cuando el job falla.
 
@@ -257,6 +262,8 @@ La migración `20261213000000_fase2_email_auth` añade `users.emailVerified`, `u
 La migración `20261214000000_fase4_products` añade la tabla `products`; es aditiva y no modifica `quotes` ni `invoices`. Las referencias de producto en cotizaciones se guardan como `productId` opcional dentro del JSON `items`, sin normalizar las líneas.
 
 La migración `20261215211706_fase7_workspaces_schema` añade las tablas `workspaces`, `memberships` e `invitations`, y la columna nullable `workspaceId` en las tablas de negocio. Incluye el backfill que da a cada usuario un workspace personal con rol `OWNER` y asocia sus registros; es idempotente.
+
+La migración `20261216090000_fase7_workspace_context` pasa la unicidad de numeración y códigos a clave de workspace (`document_sequences`, `quotes`, `invoices` y `products`). Reaplica el backfill de forma idempotente, fusiona secuencias duplicadas conservando el valor mayor y aborta con un mensaje claro si detecta números de documento repetidos dentro de un workspace.
 
 ## 🤝 Reglas de Contribución y Codificación
 

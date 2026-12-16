@@ -5,6 +5,8 @@ import type { InvoiceDTO, PaginatedResult } from "@/types/crm"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "./pagination"
 import { serializeInvoice } from "./serializers"
 import { markOverdueInvoices } from "@/lib/invoices/status"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const invoiceSelect = {
     id: true,
@@ -33,7 +35,7 @@ export const invoiceSelect = {
 } satisfies Prisma.InvoiceSelect
 
 export interface ListInvoicesParams {
-    userId: string
+    scope: TenantScope
     dealId?: string | null
     status?: InvoiceStatus | null
     search?: string | null
@@ -42,21 +44,21 @@ export interface ListInvoicesParams {
 }
 
 export async function listInvoices({
-    userId,
+    scope,
     dealId,
     status,
     search,
     cursor,
     limit,
 }: ListInvoicesParams): Promise<PaginatedResult<InvoiceDTO>> {
-    await markOverdueInvoices(userId)
+    await markOverdueInvoices(scope)
 
     const take = normalizeLimit(limit, 20, 100)
     const validCursor = normalizeCursor(cursor)
     const trimmedSearch = search?.trim()
 
     const where: Prisma.InvoiceWhereInput = {
-        userId,
+        ...tenantFilter(scope),
         ...(dealId && { dealId }),
         ...(status && { status }),
         ...(trimmedSearch && {

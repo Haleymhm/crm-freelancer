@@ -157,3 +157,5 @@ Notas:
   necesario.
 - La impersonación debe tener un motivo verificable y se audita al iniciar,
   finalizar o expirar.
+- Durante una impersonación el workspace activo es el del usuario objetivo y el
+  selector de workspace queda bloqueado; al salir se restaura el del staff.

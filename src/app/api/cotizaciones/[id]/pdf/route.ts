@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma"
 import { quoteSelect } from "@/lib/data/quotes"
 import { serializeLineItems } from "@/lib/data/serializers"
 import { renderQuotePdf } from "@/lib/pdf"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const runtime = "nodejs"
 
@@ -12,14 +14,14 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
         const quote = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: quoteSelect,
         })
 

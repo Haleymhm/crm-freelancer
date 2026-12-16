@@ -97,18 +97,18 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 
 ## 5. Seguridad y calidad
 
-- Aislamiento por `userId` y validación de propiedad de relaciones (clientes, deals, cotizaciones).
+- Aislamiento por workspace activo (o por `userId` con `WORKSPACES` apagado) y validación de propiedad de relaciones (clientes, deals, cotizaciones): las lecturas usan `TenantScope` y las escrituras guardan `workspaceId` y `userId`, con la membership validada contra la base en cada petición.
 - Validación Zod y límite de payload (1 MB) en las mutaciones.
 - Protección CSRF por origen, CSP con nonce por petición y cabeceras de seguridad.
 - Cookies `HttpOnly`, `SameSite=Lax` y `Secure`/prefijo `__Host-` en producción.
 - `Cache-Control: no-store` en respuestas autenticadas.
-- Pruebas unitarias con Vitest (55 pruebas) y E2E con Playwright (7 flujos) en CI, además de `tsc`, ESLint y auditoría de dependencias.
+- Pruebas unitarias con Vitest (124 pruebas) y E2E con Playwright (16 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
 - La suite E2E usa una base de datos aislada (`E2E_DATABASE_URL` obligatoria), SMTP simulado solo con `E2E=true` + `EMAIL_TRANSPORT=mock`, guarda captura/vídeo/trace en fallo y corre en un job de CI separado con PostgreSQL 16.
 - Healthcheck `/api/health` y logs estructurados en JSON.
 
 ## 6. Limitaciones y siguientes pasos
 
-- No hay RBAC por tenant: cada cuenta es un tenant independiente. Existe un rol global `STAFF` para el backoffice de administración, sin permisos sobre los datos de cada cuenta.
+- El tenant de datos es el workspace activo, con roles `OWNER`, `ADMIN` y `MEMBER` en `memberships`; la matriz de permisos por rol y las invitaciones llegan en la fase 7.3. Existe además un rol global `STAFF` para el backoffice de administración, sin permisos sobre los datos de cada cuenta.
 - El rate limiting distribuido requiere configurar Redis/Upstash; sin ello usa memoria del proceso.
 - Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la Fase 4), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
 - No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago.

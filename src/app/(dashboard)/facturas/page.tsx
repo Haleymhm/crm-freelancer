@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import type { InvoiceStatus } from "@prisma/client"
-import { auth } from "@/lib/auth"
+import { getTenantScope } from "@/lib/workspaces/context"
 import { listInvoices } from "@/lib/data/invoices"
 import { listDealOptions } from "@/lib/data/deals"
 import {
@@ -19,8 +19,8 @@ interface FacturasPageProps {
 }
 
 export default async function FacturasPage({ searchParams }: FacturasPageProps) {
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await getTenantScope()
+    if (!scope) {
         redirect("/login")
     }
 
@@ -36,13 +36,13 @@ export default async function FacturasPage({ searchParams }: FacturasPageProps) 
 
     const [initialData, dealOptions] = await Promise.all([
         listInvoices({
-            userId: session.user.id,
+            scope,
             status: validStatus,
             search: initialSearch,
             cursor: currentCursor,
             limit: 20,
         }),
-        listDealOptions(session.user.id),
+        listDealOptions(scope),
     ])
 
     return (

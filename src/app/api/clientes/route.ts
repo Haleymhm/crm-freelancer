@@ -6,6 +6,7 @@ import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { clientSelect, listClients } from "@/lib/data/clients"
+import { resolveTenantScope } from "@/lib/workspaces/context"
 import type { ClientType } from "@prisma/client"
 
 const noStoreHeaders = {
@@ -15,8 +16,8 @@ const noStoreHeaders = {
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
                 : undefined
 
         const result = await listClients({
-            userId: session.user.id,
+            scope,
             search: searchParams.get("q") ?? searchParams.get("search"),
             type: typeFilter,
             cursor: searchParams.get("cursor"),
@@ -49,12 +50,12 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const { success } = await mutationLimiter.limit(`client:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`client:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -86,7 +87,8 @@ export async function POST(request: NextRequest) {
                 website: website || null,
                 address: address || null,
                 notes: notes || null,
-                userId: session.user.id,
+                userId: scope.userId,
+                workspaceId: scope.workspaceId,
             },
             select: clientSelect,
         })
