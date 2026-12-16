@@ -15,6 +15,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Correos (`/correos`):** Envío de cotizaciones y facturas en PDF por Gmail SMTP, compositor de correos manuales y registro automático de cada envío como interacción `EMAIL`.
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
 - **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
+- **Equipo, roles e invitaciones (`/equipo`) — Fase 7.3 completada:** miembros del workspace con roles `OWNER`, `ADMIN` y `MEMBER`, invitación por correo con token de un solo uso y caducidad de 7 días, reenvío/revocación, cambio de rol, expulsión, transferencia de propiedad y auditoría de la actividad del equipo.
 - **Cuentas:** Registro con verificación de email opcional, recuperación de contraseña con token de un solo uso y revocación de sesiones JWT al cambiar la contraseña.
 
 ## 🛠️ Stack Tecnológico
@@ -48,6 +49,7 @@ Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`Tenan
 - `POST /api/auth/verificar-email` — Verificación de correo con token de un solo uso.
 - `POST /api/email/test`, `POST /api/email/enviar` — Prueba SMTP y envío manual (solo la cuenta configurada).
 - `POST /api/cotizaciones/[id]/enviar`, `POST /api/facturas/[id]/enviar` — Envío por correo con PDF adjunto.
+- `POST /api/equipo/invitaciones`, `POST /api/equipo/invitaciones/[id]` (`REENVIAR`/`REVOCAR`), `PATCH/DELETE /api/equipo/miembros/[id]`, `POST /api/equipo/transferir` — Gestión de equipo e invitaciones con permisos por rol.
 - `GET /api/cotizaciones/[id]/pdf`, `GET /api/facturas/[id]/pdf` — Descarga del PDF generado en servidor.
 - `GET /api/health` — Healthcheck público: comprueba la base de datos y devuelve `200` o `503` con latencia y uptime.
 
@@ -84,11 +86,16 @@ El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario norm
 
 Cada cuenta pertenece a un **workspace**, que agrupa los datos de negocio (clientes, deals, cotizaciones, facturas, productos, interacciones y recordatorios). Desde la 7.2 la aplicación lee y escribe **por workspace**, con el flag `WORKSPACES` como interruptor de lecturas.
 
-- **Modelos:** `workspaces` (nombre y `slug` único), `memberships` (rol `OWNER`, `ADMIN` o `MEMBER` por usuario) e `invitations` (token de un solo uso, rol y caducidad).
+- **Modelos:** `workspaces` (nombre y `slug` único), `memberships` (rol `OWNER`, `ADMIN` o `MEMBER` por usuario), `invitations` (email, rol, hash SHA-256 del token, caducidad a 7 días, `acceptedAt`, `acceptedByUserId` y `revokedAt`) y `workspace_audit_logs` (auditoría de la composición del tenant, separada de `AdminAuditLog`).
 - **`workspaceId` en las tablas de negocio:** es nullable y convive con `userId`, que se conserva como autor del registro para poder auditar quién creó cada cosa.
 - **Contexto de tenant (`TenantScope`):** cada petición resuelve `userId`, `workspaceId` y `mode` desde la sesión. El `workspaceId` activo se valida contra `memberships` en base de datos, aunque viaje en el JWT: revocar una membership surte efecto de inmediato y un token manipulado no da acceso. Si un usuario no tiene workspace, se le crea el personal (autocuración).
 - **Flag `WORKSPACES`:** con `WORKSPACES=true` las lecturas filtran por `workspaceId`; apagado (por defecto) filtran por `userId`, que es el comportamiento previo. Las **escrituras siempre** guardan `workspaceId` y `userId`, así que los datos quedan completos al activar el flag. El servidor E2E de Playwright lo activa.
 - **Numeración y códigos por workspace:** `document_sequences` usa la clave `(workspaceId, type, year)`, y los números de cotización/factura y el código de producto son únicos por workspace. No dependen del flag: la numeración es una garantía de integridad.
+- **Colaboración real:** para que dos miembros de un mismo workspace compartan datos hay que activar `WORKSPACES=true`. Con el flag apagado (valor por defecto) las lecturas siguen filtrando por `userId` aunque compartan workspace; no es una fuga (cada uno ve solo lo suyo), pero tampoco es trabajo compartido.
+- **Roles y permisos:** `OWNER` puede todo, incluida la transferencia de propiedad; `ADMIN` gestiona miembros e invitaciones de rango `MEMBER` y los datos del CRM, sin tocar al `OWNER` ni a otros `ADMIN`; `MEMBER` usa el CRM y ve el equipo, sin gestionarlo. El rol se lee de `memberships` en cada petición, nunca del JWT, y los endpoints de gestión responden `403` sin permiso. La matriz vive en `src/lib/workspaces/permissions.ts`.
+- **Invitaciones:** el email se normaliza y valida; no se invita a miembros existentes ni se duplica una pendiente. El token en claro (64 hex) solo viaja en el correo; en base de datos se guarda su hash SHA-256 y caduca en 7 días. Reenviar regenera el token y revoca la anterior; revocar deja el enlace inutilizable. La aceptación es atómica y de un solo uso, exige sesión con el email invitado, crea la membership de forma idempotente y cambia el workspace activo. El enlace conserva `callbackUrl` al pasar por login o registro. Hay rate limit específico y cada paso queda auditado.
+- **Transferencia de propiedad:** solo el `OWNER` puede iniciarla hacia otro miembro; se ejecuta en una transacción serializable que deja al objetivo como `OWNER` y al anterior como `ADMIN`, garantizando exactamente un propietario. Un cambio de rol normal nunca asigna ni quita la propiedad.
+- **Auditoría del equipo:** `workspace_audit_logs` registra invitación enviada/reenviada/revocada/aceptada, cambios de rol, expulsiones y transferencias con actor, objetivo, IP, fecha y metadatos.
 - **Workspace personal:** toda cuenta nueva recibe el suyo con rol `OWNER` en la misma transacción que la creación del usuario, así que nunca quedan cuentas huérfanas. La creación fuera de transacción tolera carreras por la restricción única releyendo la membership.
 - **Cambio de workspace:** el selector del sidebar actualiza el `workspaceId` de la sesión mediante un server action que valida la membership y refresca los datos. Durante una impersonación el workspace activo es el del usuario objetivo y el selector queda bloqueado.
 - **Backfill:** la migración `20261215211706_fase7_workspaces_schema` crea el workspace personal de cada usuario existente y asocia sus registros de negocio. Es idempotente: se puede reejecutar sin duplicar nada.
@@ -202,7 +209,7 @@ APP_URL="http://localhost:3000"
 
 ### Unitarias e integración
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso y workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace). La suite actual contiene **124 pruebas**.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras. La suite actual contiene **163 pruebas**.
 
 ```bash
 pnpm test
@@ -212,7 +219,7 @@ Se ejecutan también en CI en cada push y pull request. La configuración está 
 
 ### E2E con Playwright
 
-La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **16 pruebas** sobre los flujos críticos:
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **21 pruebas** sobre los flujos críticos:
 
 - login válido e inválido;
 - registro con un dominio de correo desechable;
@@ -223,6 +230,7 @@ La suite E2E ejecuta la aplicación real en modo producción y usa una base de d
 - exportar deals y facturas a CSV y validar cabecera y contenido;
 - administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`;
 - workspaces: aislamiento entre workspaces en lecturas, API y detalle ajeno, y cambio de workspace desde el sidebar con datos refrescados y persistentes tras recargar.
+- equipo: invitar por correo y aceptar la invitación como segundo usuario, workspace compartido con `WORKSPACES=true`, `MEMBER` bloqueado en la API (403), revocación de invitación, cambio de rol auditado y transferencia de propiedad con un único propietario.
 
 ```bash
 # Instala el navegador una vez
@@ -264,6 +272,8 @@ La migración `20261214000000_fase4_products` añade la tabla `products`; es adi
 La migración `20261215211706_fase7_workspaces_schema` añade las tablas `workspaces`, `memberships` e `invitations`, y la columna nullable `workspaceId` en las tablas de negocio. Incluye el backfill que da a cada usuario un workspace personal con rol `OWNER` y asocia sus registros; es idempotente.
 
 La migración `20261216090000_fase7_workspace_context` pasa la unicidad de numeración y códigos a clave de workspace (`document_sequences`, `quotes`, `invoices` y `products`). Reaplica el backfill de forma idempotente, fusiona secuencias duplicadas conservando el valor mayor y aborta con un mensaje claro si detecta números de documento repetidos dentro de un workspace.
+
+La migración `20261216120000_fase7_team_roles` añade `workspace_audit_logs` y las columnas `invitations.acceptedByUserId` y `invitations.revokedAt`. Es aditiva y no requiere backfill.
 
 ## 🤝 Reglas de Contribución y Codificación
 

@@ -3,6 +3,14 @@ import { NextRequest, NextResponse } from "next/server"
 
 const DEFAULT_MAX_BYTES = 1_048_576 // 1 MB
 
+/** IP del cliente para auditoría y rate limiting (primer salto de X-Forwarded-For). */
+export function getClientIp(request: {
+    headers: { get(name: string): string | null }
+}): string | null {
+    const value = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    return value || null
+}
+
 type ParseResult =
     | { ok: true; data: unknown }
     | { ok: false; response: NextResponse }

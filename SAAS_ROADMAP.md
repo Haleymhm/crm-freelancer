@@ -407,12 +407,35 @@ Objetivo: que la aplicación lea y escriba **por workspace**, no por usuario, si
 - La 7.2 se despliega con `WORKSPACES` apagado, de modo que el cambio de lecturas a multicuenta es una variable de entorno reversible y no requiere otra migración.
 - El workspace personal se crea en la transacción de registro y `ensurePersonalWorkspace` tolera carreras (P2002) releyendo la membership ya creada.
 
-#### 7.3 Invitaciones y roles (1 semana)
+#### 7.3 Invitaciones y roles
 
-1. Invitar por email con token de un solo uso y caducidad.
-2. Roles `OWNER`, `ADMIN`, `MEMBER` y matriz de permisos.
-3. UI de miembros, invitaciones pendientes y transferencia de propiedad.
-4. Auditoría de cambios de rol.
+**Estado:** completada (16-dic-2026).
+
+Objetivo: que un workspace deje de ser personal y pueda compartirse con un equipo, con roles claros, invitaciones de un solo uso y trazabilidad de cada cambio. Se implementa en tres subfases atómicas.
+
+1. **7.3.1 — Roles y auditoría.** Matriz de permisos `OWNER`/`ADMIN`/`MEMBER` en un módulo puro y guards de servidor que validan el rol contra `memberships` en cada petición (nunca contra el JWT). Se añade `WorkspaceAuditLog`, separado de `AdminAuditLog` (que es del backoffice de staff), con las acciones de invitación, cambio de rol, expulsión y transferencia. Invariantes: siempre existe al menos un `OWNER` y la propiedad solo cambia por transferencia explícita, nunca por un cambio de rol.
+2. **7.3.2 — Invitaciones.** Crear invitación con email normalizado y validado, sin invitar a miembros existentes ni duplicar pendientes. El token es aleatorio, se guarda solo su hash SHA-256 y caduca a los 7 días; se envía por correo con la plantilla del CRM. Reenviar regenera el token y extiende la caducidad; revocar la deja inutilizable. La aceptación es atómica y de un solo uso: exige sesión con el mismo email, crea la membership de forma idempotente, marca la invitación como aceptada y cambia el workspace activo. Todo queda auditado y limitado por rate limit.
+3. **7.3.3 — UI y cierre.** Página `/equipo` con miembros, roles, invitaciones pendientes, actividad reciente y acciones de invitar, reenviar, revocar, cambiar rol, expulsar y transferir la propiedad. La transferencia es transaccional: el nuevo `OWNER` pasa a serlo y el anterior queda como `ADMIN`. Enlace en el sidebar. E2E de invitar y aceptar un segundo usuario, workspace compartido con `WORKSPACES=true`, `MEMBER` sin permisos de gestión (403), revocación, cambio de rol auditado y transferencia.
+
+**Decisiones de diseño**
+
+- Los permisos se comprueban en servidor con el rol leído de `memberships`; el rol del JWT solo sirve para pintar la UI. Revocar o degradar a un miembro surte efecto en la siguiente petición.
+- La matriz es pura (sin Prisma ni Next.js) para poder probarla: `OWNER` puede todo; `ADMIN` gestiona miembros e invitaciones de rango `MEMBER` y los datos del CRM, sin tocar al `OWNER` ni a otros `ADMIN`; `MEMBER` usa el CRM y ve el equipo, pero no lo gestiona.
+- La propiedad no se invita ni se asigna con un selector de rol: solo se transfiere desde la UI del `OWNER`, en una transacción que deja exactamente un propietario.
+- Las invitaciones no se aceptan automáticamente al abrir el enlace. El botón explícito evita que un escáner de correo consuma el token de un solo uso.
+- El email de la invitación debe coincidir con el de la cuenta autenticada. Si el usuario no tiene sesión, el enlace viaja como `callbackUrl` por login y registro para no perderlo.
+- El token en claro nunca se guarda ni se registra; solo viaja en el correo. La respuesta de la API incluye el enlace únicamente en modo E2E, donde el transporte de correo es mock y las pruebas necesitan completar el flujo.
+- La auditoría de workspace es independiente de la de staff porque responde a otra pregunta: quién cambió los roles y la composición de un tenant, no qué hizo el soporte con una cuenta.
+
+**Resultados y verificación**
+
+- `src/lib/workspaces/permissions.ts` con la matriz y las reglas de gestión; `guards.ts` resuelve el actor y su rol desde `memberships`; `team.ts` entrega miembros, invitaciones y auditoría ya con los permisos calculados para que la UI solo pinte.
+- Modelo `WorkspaceAuditLog` y migración `20261216120000_fase7_team_roles` (añade `workspace_audit_logs`, `invitations.acceptedByUserId` e `invitations.revokedAt`), aplicada en desarrollo y `crm_e2e`.
+- API `/api/equipo/*`: crear, reenviar y revocar invitaciones; cambiar rol y expulsar miembros; transferir propiedad. Todas con same-origin, rate limit, validación Zod, permisos por rol y auditoría.
+- Página pública `/invitaciones/[token]` con vista previa sin consumir el token, soporte de `callbackUrl` en login y registro, y aceptación mediante server action que cambia el workspace activo con `unstable_update`.
+- Página `/equipo` con miembros, invitaciones, actividad y diálogos de confirmación; enlace "Equipo" en el sidebar.
+- 39 pruebas unitarias nuevas (163 totales): matriz de permisos, reglas de invitación y expulsión, invariantes de propietario, tokens, estados, validación de invitaciones, aceptación y redirecciones seguras. 5 E2E nuevos (21 totales) de invitar/aceptar, workspace compartido con `WORKSPACES=true`, `MEMBER` sin permisos (403), revocación, cambio de rol auditado y transferencia con un único propietario.
+- Verificado: 163/163 Vitest, 21/21 E2E en `crm_e2e`, `tsc --noEmit`, `lint` (1 warning preexistente en `client-form.tsx`), `build`, `prisma validate` y `git diff --check`.
 
 #### 7.4 Billing por workspace (0,5 semana)
 

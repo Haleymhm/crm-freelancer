@@ -95,6 +95,19 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 
 **Fuera de alcance de la Fase 4:** stock, almacenes, categorías, unidades de medida, imágenes, importación CSV, historial de precios y monedas múltiples.
 
+### 4.9 Equipo, roles e invitaciones — Fase 7.3, completada
+
+- **Roles del workspace:** `OWNER`, `ADMIN` y `MEMBER`. La matriz de permisos es única y se aplica en servidor con el rol leído de `memberships` en cada petición.
+  - `OWNER`: todos los permisos, incluida la transferencia de propiedad.
+  - `ADMIN`: gestiona miembros e invitaciones de rango `MEMBER` y los datos del CRM; no toca al `OWNER` ni a otros `ADMIN`.
+  - `MEMBER`: usa el CRM y ve el equipo, sin invitaciones ni gestión de roles.
+- **Invitaciones por email:** token aleatorio de un solo uso, guardado solo como hash SHA-256, con caducidad de 7 días. No se invita a miembros existentes ni se duplica una pendiente. Reenviar regenera el token y extiende la caducidad; revocar invalida el enlace.
+- **Aceptación:** atómica y de un solo uso; exige sesión con el correo invitado, crea la membership de forma idempotente y deja activo el workspace compartido. El enlace sobrevive al login o registro mediante `callbackUrl`.
+- **Transferencia de propiedad:** solo el `OWNER`; transacción serializable que deja al nuevo `OWNER` y al anterior como `ADMIN`, garantizando siempre exactamente un propietario.
+- **Auditoría:** `workspace_audit_logs` registra invitaciones, cambios de rol, expulsiones y transferencias con actor, objetivo, IP, fecha y metadatos. Es independiente de la auditoría de staff.
+- **UI (`/equipo`):** miembros, roles, invitaciones pendientes, actividad reciente y acciones de invitar, reenviar, revocar, cambiar rol, expulsar y transferir propiedad.
+- **Colaboración:** requiere `WORKSPACES=true` para que las lecturas se compartan por workspace; apagado, cada usuario sigue viendo solo sus propios registros.
+
 ## 5. Seguridad y calidad
 
 - Aislamiento por workspace activo (o por `userId` con `WORKSPACES` apagado) y validación de propiedad de relaciones (clientes, deals, cotizaciones): las lecturas usan `TenantScope` y las escrituras guardan `workspaceId` y `userId`, con la membership validada contra la base en cada petición.
@@ -102,13 +115,13 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - Protección CSRF por origen, CSP con nonce por petición y cabeceras de seguridad.
 - Cookies `HttpOnly`, `SameSite=Lax` y `Secure`/prefijo `__Host-` en producción.
 - `Cache-Control: no-store` en respuestas autenticadas.
-- Pruebas unitarias con Vitest (124 pruebas) y E2E con Playwright (16 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
+- Pruebas unitarias con Vitest (163 pruebas) y E2E con Playwright (21 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
 - La suite E2E usa una base de datos aislada (`E2E_DATABASE_URL` obligatoria), SMTP simulado solo con `E2E=true` + `EMAIL_TRANSPORT=mock`, guarda captura/vídeo/trace en fallo y corre en un job de CI separado con PostgreSQL 16.
 - Healthcheck `/api/health` y logs estructurados en JSON.
 
 ## 6. Limitaciones y siguientes pasos
 
-- El tenant de datos es el workspace activo, con roles `OWNER`, `ADMIN` y `MEMBER` en `memberships`; la matriz de permisos por rol y las invitaciones llegan en la fase 7.3. Existe además un rol global `STAFF` para el backoffice de administración, sin permisos sobre los datos de cada cuenta.
+- El tenant de datos es el workspace activo, con roles `OWNER`, `ADMIN` y `MEMBER` en `memberships`, matriz de permisos, invitaciones y auditoría de equipo desde la Fase 7.3. La colaboración real entre miembros necesita `WORKSPACES=true`; con el flag apagado las lecturas siguen separadas por `userId`. Existe además un rol global `STAFF` para el backoffice de administración, sin permisos sobre los datos de cada cuenta.
 - El rate limiting distribuido requiere configurar Redis/Upstash; sin ello usa memoria del proceso.
 - Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la Fase 4), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
 - No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago.

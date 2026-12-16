@@ -19,6 +19,7 @@ import {
     PanelLeftClose,
     PanelLeftOpen,
     ShieldCheck,
+    UsersRound,
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { Button } from "@/components/ui/button"
@@ -34,6 +35,7 @@ const menuItems = [
     { href: "/facturas", label: "Facturas", icon: Receipt },
     { href: "/correos", label: "Correos", icon: Mail },
     { href: "/reportes", label: "Reportes", icon: BarChart3 },
+    { href: "/equipo", label: "Equipo", icon: UsersRound },
 ]
 
 function isRouteActive(pathname: string, href: string): boolean {

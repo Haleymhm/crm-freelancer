@@ -301,3 +301,7 @@ export const emailDocumentLimiter = new SlidingWindowLimiter(20, 3600, "email-do
 
 // Verificación de email y recuperación de contraseña
 export const authEmailLimiter = new SlidingWindowLimiter(5, 3600, "auth-email")
+
+// Gestión de equipo e invitaciones por workspace
+export const invitationLimiter = new SlidingWindowLimiter(20, 3600, "invitation")
+export const teamLimiter = new SlidingWindowLimiter(60, 3600, "team")

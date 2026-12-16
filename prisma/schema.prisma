@@ -70,6 +70,7 @@ model Workspace {
     interactions      Interaction[]
     reminders         Reminder[]
     documentSequences DocumentSequence[]
+    auditLogs         WorkspaceAuditLog[]
 
     @@map("workspaces")
 }
@@ -100,15 +101,17 @@ model Membership {
 // Invitación pendiente para incorporarse a un workspace.
 // Solo se guarda el hash del token: el valor en claro se envía por correo.
 model Invitation {
-    id          String        @id @default(uuid())
-    workspaceId String
-    email       String
-    role        WorkspaceRole @default(MEMBER)
-    tokenHash   String        @unique
-    invitedById String
-    expiresAt   DateTime
-    acceptedAt  DateTime?
-    createdAt   DateTime      @default(now())
+    id               String        @id @default(uuid())
+    workspaceId      String
+    email            String
+    role             WorkspaceRole @default(MEMBER)
+    tokenHash        String        @unique
+    invitedById      String
+    expiresAt        DateTime
+    acceptedAt       DateTime?
+    acceptedByUserId String?
+    revokedAt        DateTime?
+    createdAt        DateTime      @default(now())
 
     workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
     invitedBy User      @relation(fields: [invitedById], references: [id], onDelete: Cascade)
@@ -116,6 +119,27 @@ model Invitation {
     @@index([workspaceId, email])
     @@index([email])
     @@map("invitations")
+}
+
+// Auditoría de la composición de un workspace: invitaciones, roles y
+// propiedad. Es independiente de AdminAuditLog, que registra el backoffice.
+model WorkspaceAuditLog {
+    id           String   @id @default(uuid())
+    workspaceId  String
+    actorId      String?
+    actorEmail   String
+    action       String
+    targetUserId String?
+    targetEmail  String?
+    metadata     Json?
+    ip           String?
+    createdAt    DateTime @default(now())
+
+    workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+    @@index([workspaceId, createdAt])
+    @@index([targetUserId, createdAt])
+    @@map("workspace_audit_logs")
 }
 
 enum ClientType {

@@ -159,3 +159,10 @@ Notas:
   finalizar o expirar.
 - Durante una impersonación el workspace activo es el del usuario objetivo y el
   selector de workspace queda bloqueado; al salir se restaura el del staff.
+- La composición de un workspace (invitaciones, cambios de rol, expulsiones y
+  transferencia de propiedad) se audita en `workspace_audit_logs`; no debe
+  confundirse con `admin_audit_logs`, que registra acciones del staff. Un
+  problema de acceso a un workspace compartido se diagnostica revisando la
+  membership vigente en `memberships`: el rol del JWT no concede permisos por sí
+  solo, y retirar la membership o degradar el rol surte efecto en la siguiente
+  petición.

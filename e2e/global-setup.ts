@@ -8,6 +8,9 @@ import {
     E2E_BASELINE_INVOICE,
     E2E_STAFF_USER,
     E2E_SUSPENDABLE_USER,
+    E2E_TEAM_CLIENT,
+    E2E_TEAM_INVITEE,
+    E2E_TEAM_OWNER,
     E2E_TEST_USER,
 } from "./test-data"
 
@@ -103,9 +106,19 @@ export default async function globalSetup(): Promise<void> {
             E2E_TEST_USER.email,
             E2E_STAFF_USER.email,
             E2E_SUSPENDABLE_USER.email,
+            E2E_TEAM_OWNER.email,
+            E2E_TEAM_INVITEE.email,
         ]
         await prisma.adminAuditLog.deleteMany({
             where: { actorEmail: { in: e2eEmails } },
+        })
+        await prisma.workspaceAuditLog.deleteMany({
+            where: {
+                OR: [
+                    { actorEmail: { in: e2eEmails } },
+                    { targetEmail: { in: e2eEmails } },
+                ],
+            },
         })
         await prisma.user.deleteMany({ where: { email: { in: e2eEmails } } })
 
@@ -164,6 +177,38 @@ export default async function globalSetup(): Promise<void> {
                 stage: "PROSPECTO",
             },
         })
+
+        const teamOwnerPassword = await bcrypt.hash(E2E_TEAM_OWNER.password, 12)
+        const teamOwner = await prisma.user.create({
+            data: {
+                email: E2E_TEAM_OWNER.email,
+                password: teamOwnerPassword,
+                name: E2E_TEAM_OWNER.name,
+                emailVerified: new Date(),
+            },
+        })
+        const teamWorkspaceId = await ensurePersonalWorkspace(prisma, teamOwner)
+
+        await prisma.client.create({
+            data: {
+                id: E2E_TEAM_CLIENT.id,
+                userId: teamOwner.id,
+                workspaceId: teamWorkspaceId,
+                name: E2E_TEAM_CLIENT.name,
+                type: "EMPRESA",
+            },
+        })
+
+        const teamInviteePassword = await bcrypt.hash(E2E_TEAM_INVITEE.password, 12)
+        const teamInvitee = await prisma.user.create({
+            data: {
+                email: E2E_TEAM_INVITEE.email,
+                password: teamInviteePassword,
+                name: E2E_TEAM_INVITEE.name,
+                emailVerified: new Date(),
+            },
+        })
+        await ensurePersonalWorkspace(prisma, teamInvitee)
 
         await prisma.invoice.create({
             data: {

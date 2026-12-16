@@ -1,7 +1,7 @@
 "use client"
 
-import { useState } from "react"
-import { useRouter } from "next/navigation"
+import { Suspense, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Button } from "@/components/ui/button"
@@ -10,9 +10,12 @@ import { Label } from "@/components/ui/label"
 import Link from "next/link"
 import Image from "next/image"
 import { registerSchema, RegisterFormData } from "@/lib/validations/auth"
+import { safeCallbackUrl } from "@/lib/safe-redirect"
 
-export default function RegistroPage() {
+function RegistroContent() {
     const router = useRouter()
+    const searchParams = useSearchParams()
+    const callbackUrl = safeCallbackUrl(searchParams.get("callbackUrl"))
     const [error, setError] = useState("")
     const [loading, setLoading] = useState(false)
 
@@ -51,7 +54,9 @@ export default function RegistroPage() {
                 return
             }
 
-            router.push("/login?registered=true")
+            const params = new URLSearchParams({ registered: "true" })
+            if (callbackUrl !== "/") params.set("callbackUrl", callbackUrl)
+            router.push(`/login?${params.toString()}`)
         } catch {
             setError("Error al crear la cuenta")
         } finally {
@@ -145,12 +150,27 @@ export default function RegistroPage() {
                     </form>
                     <div className="mt-4 text-center text-sm">
                         ¿Ya tienes una cuenta?{" "}
-                        <Link href="/login" className="text-primary hover:underline">
+                        <Link
+                            href={
+                                callbackUrl === "/"
+                                    ? "/login"
+                                    : `/login?callbackUrl=${encodeURIComponent(callbackUrl)}`
+                            }
+                            className="text-primary hover:underline"
+                        >
                             Inicia sesión aquí
                         </Link>
                     </div>
                 </div>
             </div>
         </div>
+    )
+}
+
+export default function RegistroPage() {
+    return (
+        <Suspense fallback={null}>
+            <RegistroContent />
+        </Suspense>
     )
 }

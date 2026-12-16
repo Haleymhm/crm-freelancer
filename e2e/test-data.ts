@@ -16,6 +16,23 @@ export const E2E_STAFF_USER = {
     name: "Staff E2E",
 } as const
 
+export const E2E_TEAM_OWNER = {
+    email: "e2e.team.owner@example.invalid",
+    password: "E2E-Team-Owner-Password-2026!",
+    name: "Propietario Equipo E2E",
+} as const
+
+export const E2E_TEAM_INVITEE = {
+    email: "e2e.team.invitee@example.invalid",
+    password: "E2E-Team-Invitee-Password-2026!",
+    name: "Invitado Equipo E2E",
+} as const
+
+export const E2E_TEAM_CLIENT = {
+    id: "e2e-team-client",
+    name: "Cliente Equipo E2E",
+} as const
+
 export const E2E_BASELINE_CLIENT = {
     id: "e2e-client-baseline",
     name: "Cliente Base E2E",
