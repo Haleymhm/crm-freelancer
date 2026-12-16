@@ -8,6 +8,8 @@ import { productSelect } from "@/lib/data/products"
 import { serializeProduct } from "@/lib/data/serializers"
 import { updateProductSchema } from "@/lib/validations/product"
 import { netPriceFromInput } from "@/lib/products/pricing"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -19,14 +21,14 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
         const product = await prisma.product.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: productSelect,
         })
 
@@ -50,13 +52,13 @@ export async function PUT(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const { success } = await mutationLimiter.limit(`product:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`product:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -76,7 +78,7 @@ export async function PUT(
         }
 
         const existing = await prisma.product.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: productSelect,
         })
         if (!existing) {
@@ -126,13 +128,13 @@ export async function DELETE(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const { success } = await mutationLimiter.limit(`product:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`product:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -141,7 +143,7 @@ export async function DELETE(
         }
 
         const existing = await prisma.product.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: { id: true },
         })
         if (!existing) {
@@ -149,7 +151,7 @@ export async function DELETE(
         }
 
         await prisma.product.updateMany({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             data: { active: false },
         })
 

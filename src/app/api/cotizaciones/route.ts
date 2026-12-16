@@ -7,30 +7,22 @@ import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { nextQuoteNumber } from "@/lib/numbering"
 import { listQuotes, quoteSelect } from "@/lib/data/quotes"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
+import { calculateLineTotal, calculateTotals } from "@/lib/money"
+import { checkResourceLimit } from "@/lib/usage"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
     Vary: "Cookie",
 }
 
-/**
- * Calcula los totales de la cotización en el servidor.
- */
-function calculateTotals(
-    items: { quantity: number; unitPrice: number }[],
-    taxRate: number
-) {
-    const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
-    const tax = subtotal * (taxRate / 100)
-    const total = subtotal + tax
-    return { subtotal, tax, total }
-}
-
 // GET /api/cotizaciones — Lista cotizaciones paginadas del usuario autenticado
 export async function GET(request: NextRequest) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
@@ -47,7 +39,7 @@ export async function GET(request: NextRequest) {
                 : null
 
         const result = await listQuotes({
-            userId: session.user.id,
+            scope,
             dealId,
             status: statusFilter,
             search: searchParams.get("q") ?? searchParams.get("search"),
@@ -68,14 +60,12 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
     }
 
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await resolveTenantScope(await auth())
+    if (!scope) {
         return NextResponse.json({ error: "No autorizado" }, { status: 401 })
     }
 
-    const userId = session.user.id
-
-    const { success } = await mutationLimiter.limit(`quote:${userId}`)
+    const { success } = await mutationLimiter.limit(`quote:${scope.userId}`)
     if (!success) {
         return NextResponse.json(
             { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -106,12 +96,12 @@ export async function POST(request: NextRequest) {
 
     const [deal, ownedProducts] = await Promise.all([
         prisma.deal.findFirst({
-            where: { id: dealId, userId: session.user.id },
+            where: { id: dealId, ...tenantFilter(scope) },
             select: { id: true },
         }),
         productIds.length > 0
             ? prisma.product.findMany({
-                  where: { id: { in: productIds }, userId: session.user.id },
+                  where: { id: { in: productIds }, ...tenantFilter(scope) },
                   select: { id: true },
               })
             : Promise.resolve([]),
@@ -128,11 +118,14 @@ export async function POST(request: NextRequest) {
         )
     }
 
-    const rate = taxRate ?? 16
+    const limit = await checkResourceLimit(scope.workspaceId, "quotes")
+    if (!limit.allowed) return limitReachedResponse(limit)
+
+    const rate = taxRate ?? 19
     const { subtotal, tax, total } = calculateTotals(items, rate)
     const processedItems = items.map((item) => ({
         ...item,
-        total: item.quantity * item.unitPrice,
+        total: calculateLineTotal(item.quantity, item.unitPrice),
     }))
 
     const maxRetries = 3
@@ -141,11 +134,12 @@ export async function POST(request: NextRequest) {
             // Número y cotización se crean en la misma transacción: si la
             // creación falla, la secuencia reservada también se revierte.
             const quote = await prisma.$transaction(async (tx) => {
-                const quoteNumber = await nextQuoteNumber(tx, userId)
+                const quoteNumber = await nextQuoteNumber(tx, scope)
 
                 return tx.quote.create({
                     data: {
-                        userId,
+                        userId: scope.userId,
+                        workspaceId: scope.workspaceId,
                         dealId,
                         quoteNumber,
                         items: processedItems,

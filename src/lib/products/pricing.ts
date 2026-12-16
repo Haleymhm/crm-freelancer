@@ -1,9 +1,6 @@
-export type ProductPriceMode = "NET" | "GROSS"
+import { roundMoney } from "@/lib/money"
 
-/** Redondea importes a dos decimales evitando errores de coma flotante. */
-export function roundMoney(value: number): number {
-    return Math.round((value + Number.EPSILON) * 100) / 100
-}
+export type ProductPriceMode = "NET" | "GROSS"
 
 /** Convierte el precio capturado al importe neto que se persiste. */
 export function netPriceFromInput(

@@ -23,11 +23,8 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { productSchema, type ProductFormData } from "@/lib/validations/product"
-import {
-    grossPriceFromNet,
-    netPriceFromInput,
-    roundMoney,
-} from "@/lib/products/pricing"
+import { grossPriceFromNet, netPriceFromInput } from "@/lib/products/pricing"
+import { roundMoney } from "@/lib/money"
 import { formatCurrency } from "@/lib/utils"
 import type { ProductDTO } from "@/types/crm"
 
@@ -58,7 +55,7 @@ export function ProductForm({ open, onOpenChange, product, onSuccess }: ProductF
             name: "",
             description: "",
             unitPrice: 0,
-            taxRate: 16,
+            taxRate: 19,
             priceMode: "NET",
             active: true,
         },
@@ -92,7 +89,7 @@ export function ProductForm({ open, onOpenChange, product, onSuccess }: ProductF
             name: "",
             description: "",
             unitPrice: 0,
-            taxRate: 16,
+            taxRate: 19,
             priceMode: "NET",
             active: true,
         })
@@ -270,8 +267,8 @@ export function ProductForm({ open, onOpenChange, product, onSuccess }: ProductF
                                 <Input
                                     id="product-unitPrice"
                                     type="number"
-                                    min={0.01}
-                                    step={0.01}
+                                    min={1}
+                                    step={1}
                                     {...register("unitPrice", { valueAsNumber: true })}
                                 />
                                 {errors.unitPrice && (

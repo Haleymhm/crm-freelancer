@@ -15,6 +15,28 @@ test.describe("Autenticación", () => {
         ).toBeVisible()
     })
 
+    test("rechaza el registro con un dominio desechable", async ({ page }) => {
+        await page.goto("/registro")
+        await page.getByLabel("Nombre", { exact: true }).fill("Prueba Desechable")
+        await page
+            .getByLabel("Correo electrónico", { exact: true })
+            .fill("prueba@mailinator.com")
+        await page
+            .getByLabel("Contraseña", { exact: true })
+            .fill("Prueba-Desechable-2026!")
+        await page
+            .getByLabel("Confirmar Contraseña", { exact: true })
+            .fill("Prueba-Desechable-2026!")
+        await page.getByRole("button", { name: "Crear Cuenta", exact: true }).click()
+
+        await expect(
+            page.getByText("Usa un correo permanente. Los dominios temporales no están permitidos.", {
+                exact: true,
+            })
+        ).toBeVisible()
+        await expect(page).toHaveURL(/\/registro$/)
+    })
+
     test("rechaza credenciales inválidas", async ({ page }) => {
         await page.goto("/login")
         await page.getByLabel("Correo electrónico", { exact: true }).fill(E2E_TEST_USER.email)

@@ -283,6 +283,13 @@ export class ProgressiveLockout {
 
 export const loginLimiter = new SlidingWindowLimiter(5, 60, "login")
 export const registerLimiter = new SlidingWindowLimiter(3, 60, "register")
+// Límites antiabuso de registro: por red y por dispositivo.
+export const registerIpLimiter = new SlidingWindowLimiter(5, 3600, "register-ip")
+export const registerDeviceLimiter = new SlidingWindowLimiter(
+    3,
+    24 * 3600,
+    "register-device"
+)
 export const authRouteLimiter = new SlidingWindowLimiter(20, 60, "auth-route")
 export const mutationLimiter = new SlidingWindowLimiter(60, 60, "mutation")
 export const loginLockout = new ProgressiveLockout(5, 60, 3600, "login")
@@ -294,3 +301,7 @@ export const emailDocumentLimiter = new SlidingWindowLimiter(20, 3600, "email-do
 
 // Verificación de email y recuperación de contraseña
 export const authEmailLimiter = new SlidingWindowLimiter(5, 3600, "auth-email")
+
+// Gestión de equipo e invitaciones por workspace
+export const invitationLimiter = new SlidingWindowLimiter(20, 3600, "invitation")
+export const teamLimiter = new SlidingWindowLimiter(60, 3600, "team")

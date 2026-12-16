@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { expect, test } from "@playwright/test"
 import { createQuote, loginAsE2eUser } from "./helpers"
-import { formatUsd } from "./test-data"
+import { formatClp } from "./test-data"
 
 test("crea una cotización, cambia su estado y descarga el PDF", async ({ page }) => {
     await loginAsE2eUser(page)
@@ -16,11 +16,11 @@ test("crea una cotización, cambia su estado y descarga el PDF", async ({ page }
 
     const row = page.getByRole("row", { name: new RegExp(quoteNumber) })
     await expect(row).toBeVisible()
-    await expect(row.getByText(formatUsd(116), { exact: true })).toBeVisible()
+    await expect(row.getByText(formatClp(119), { exact: true })).toBeVisible()
 
     await row.click()
     let dialog = page.getByRole("dialog", { name: quoteNumber, exact: true })
-    await expect(dialog.getByText(formatUsd(116), { exact: true })).toBeVisible()
+    await expect(dialog.getByText(formatClp(119), { exact: true })).toBeVisible()
     await dialog.getByRole("button", { name: "Marcar como Enviada", exact: true }).click()
 
     await expect(dialog).toBeHidden()

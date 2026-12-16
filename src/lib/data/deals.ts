@@ -11,9 +11,11 @@ import {
     serializeReminder,
 } from "./serializers"
 import { markOverdueInvoices } from "@/lib/invoices/status"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export interface ListDealsParams {
-    userId: string
+    scope: TenantScope
     search?: string | null
     stage?: DealStage | null
     cursor?: string | null
@@ -21,7 +23,7 @@ export interface ListDealsParams {
 }
 
 export async function listDeals({
-    userId,
+    scope,
     search,
     stage,
     cursor,
@@ -32,7 +34,7 @@ export async function listDeals({
     const trimmedSearch = search?.trim()
 
     const where: Prisma.DealWhereInput = {
-        userId,
+        ...tenantFilter(scope),
         ...(stage && { stage }),
         ...(trimmedSearch && {
             OR: [
@@ -89,10 +91,10 @@ export async function listDeals({
 }
 
 export async function listDealOptions(
-    userId: string
+    scope: TenantScope
 ): Promise<{ id: string; title: string }[]> {
     return prisma.deal.findMany({
-        where: { userId },
+        where: tenantFilter(scope),
         select: { id: true, title: true },
         orderBy: { createdAt: "desc" },
         take: 200,
@@ -100,13 +102,13 @@ export async function listDealOptions(
 }
 
 export async function getDealDetail(
-    userId: string,
+    scope: TenantScope,
     dealId: string
 ): Promise<DealDetailDTO | null> {
-    await markOverdueInvoices(userId)
+    await markOverdueInvoices(scope)
 
     const deal = await prisma.deal.findFirst({
-        where: { id: dealId, userId },
+        where: { id: dealId, ...tenantFilter(scope) },
         select: {
             id: true,
             title: true,

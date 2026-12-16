@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import type { ClientType } from "@prisma/client"
-import { auth } from "@/lib/auth"
+import { getTenantScope } from "@/lib/workspaces/context"
 import { listClients } from "@/lib/data/clients"
 import { ClientesClient, type TypeFilter } from "@/components/clientes/clientes-client"
 
@@ -13,8 +13,8 @@ interface ClientesPageProps {
 }
 
 export default async function ClientesPage({ searchParams }: ClientesPageProps) {
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await getTenantScope()
+    if (!scope) {
         redirect("/login")
     }
 
@@ -27,7 +27,7 @@ export default async function ClientesPage({ searchParams }: ClientesPageProps) 
     const currentCursor = resolved.cursor ?? null
 
     const initialData = await listClients({
-        userId: session.user.id,
+        scope,
         search: initialSearch,
         type: validType,
         cursor: currentCursor,

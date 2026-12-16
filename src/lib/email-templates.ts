@@ -3,6 +3,8 @@
  * y una versión en texto plano. Todos los datos dinámicos se escapan.
  */
 
+import { formatCurrency } from "@/lib/money"
+
 export interface RenderedEmail {
     subject: string
     html: string
@@ -25,15 +27,12 @@ function cleanSubject(value: string): string {
 }
 
 function formatMoney(value: number | string): string {
-    return new Intl.NumberFormat("es-ES", {
-        style: "currency",
-        currency: "USD",
-    }).format(Number(value) || 0)
+    return formatCurrency(value)
 }
 
 function formatDate(value: string | Date | null | undefined): string {
     if (!value) return "—"
-    return new Intl.DateTimeFormat("es-ES", {
+    return new Intl.DateTimeFormat("es-CL", {
         day: "2-digit",
         month: "long",
         year: "numeric",
@@ -258,6 +257,38 @@ export function renderVerificationEmail(input: {
         bodyText: `Confirma tu correo abriendo este enlace (caduca en 24 horas): ${input.url}`,
     })
     return { subject: `Verifica tu correo — ${BRAND}`, ...rendered }
+}
+
+export function renderWorkspaceInvitationEmail(input: {
+    workspaceName: string
+    inviterName: string
+    roleLabel: string
+    url: string
+    expiresAt: string | Date
+}): RenderedEmail {
+    const bodyHtml = `
+        <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">Hola,</p>
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.6;"><strong>${escapeHtml(input.inviterName)}</strong> te invitó a unirte al workspace <strong>${escapeHtml(input.workspaceName)}</strong> con el rol <strong>${escapeHtml(input.roleLabel)}</strong>.</p>
+        <p style="margin:0 0 20px;">
+            <a href="${escapeHtml(input.url)}" style="display:inline-block;background-color:#111827;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;font-size:14px;font-weight:bold;">Aceptar invitación</a>
+        </p>
+        <p style="margin:0;font-size:12px;color:#6b7280;word-break:break-all;">${escapeHtml(input.url)}</p>
+        <p style="margin:16px 0 0;font-size:12px;color:#6b7280;">El enlace caduca el ${escapeHtml(formatDate(input.expiresAt))} y solo puede usarse una vez.</p>
+        <p style="margin:8px 0 0;font-size:12px;color:#6b7280;">Si no esperabas esta invitación, ignora este correo.</p>
+    `
+    const rendered = layout({
+        heading: `Invitación a ${input.workspaceName}`,
+        intro: `${input.inviterName} te invitó a colaborar en su workspace.`,
+        bodyHtml,
+        bodyText: [
+            `${input.inviterName} te invitó a unirte a ${input.workspaceName} con el rol ${input.roleLabel}.`,
+            "",
+            `Acepta la invitación abriendo este enlace (caduca el ${formatDate(input.expiresAt)} y solo puede usarse una vez): ${input.url}`,
+            "",
+            "Si no esperabas esta invitación, ignora este correo.",
+        ].join("\n"),
+    })
+    return { subject: cleanSubject(`Invitación a ${input.workspaceName} — ${BRAND}`), ...rendered }
 }
 
 export function renderPasswordResetEmail(input: {

@@ -38,7 +38,7 @@ export function rangeWhere(range: DateRange): { gte?: Date; lte?: Date } | undef
 }
 
 export function formatRangeLabel(range: DateRange): string {
-    const formatter = new Intl.DateTimeFormat("es-ES", {
+    const formatter = new Intl.DateTimeFormat("es-CL", {
         day: "2-digit",
         month: "short",
         year: "numeric",

@@ -1,4 +1,5 @@
 import { Document, Page, Text, View, StyleSheet } from "@react-pdf/renderer"
+import { formatCurrency } from "@/lib/money"
 
 const styles = StyleSheet.create({
     page: {
@@ -144,11 +145,8 @@ const STATUS_LABEL: Record<InvoicePdfData["status"], string> = {
     CANCELADA: "Cancelada",
 }
 
-const formatCurrency = (val: number | string) =>
-    `$${Number(val).toLocaleString("es-MX", { minimumFractionDigits: 2 })}`
-
 const formatDate = (date: string | Date) =>
-    new Date(date).toLocaleDateString("es-MX", {
+    new Date(date).toLocaleDateString("es-CL", {
         year: "numeric",
         month: "long",
         day: "numeric",
@@ -239,7 +237,7 @@ export function InvoicePdf({ invoice }: InvoicePdfProps) {
                 )}
 
                 <Text style={styles.footer}>
-                    Documento generado el {new Date().toLocaleDateString("es-MX")}
+                    Documento generado el {new Date().toLocaleDateString("es-CL")}
                 </Text>
             </Page>
         </Document>

@@ -249,11 +249,18 @@ Un deal en `NEGOCIACION` no pertenece a ninguna columna: no se muestra, no se pu
 #### R-08 — Cálculo de dinero con números flotantes
 
 **Severidad:** media  
-**Ubicación:** `src/app/api/cotizaciones/route.ts:74-82`, `src/app/api/facturas/route.ts:137-143`, `src/components/cotizaciones/quote-form.tsx`, `src/components/facturas/invoice-form.tsx`.
+**Estado:** parcialmente resuelto (15-dic-2026).
+**Ubicación:** `src/lib/money.ts`, rutas de cotizaciones/facturas, `src/lib/products/pricing.ts`, formularios.
 
 **Problema:** los totales se calculan con `number` de JavaScript y luego se guardan en `Decimal`. Para montos simples funciona, pero puede producir diferencias de centavos.
 
-**Recomendación:**
+**Resolución parcial:**
+
+- `src/lib/money.ts` centraliza `roundMoney` (half-up), `calculateLineTotal` y `calculateTotals`; las líneas, el IVA y el total se redondean a pesos enteros antes de persistir, tanto en cotizaciones como en facturas.
+- Los formularios y la conversión neto/bruto de productos usan el mismo redondeo.
+- Queda pendiente evaluar `decimal.js` para operaciones muy grandes y añadir `currency` explícita en `Quote`/`Invoice`; hoy el producto es mono-moneda (CLP), así que no se persiste.
+
+**Recomendación original:**
 
 - Calcular en centavos enteros o con `decimal.js`.
 - Redondear a 2 decimales en servidor (half-up).
@@ -658,11 +665,18 @@ No filtra por `userId` y borra deals de **todos** los usuarios. Además, los dea
 
 #### R-33 — Locale y moneda inconsistentes
 
-**Ubicación:** `src/lib/utils.ts:8-31`, `quote-form.tsx`, `invoice-form.tsx`, `quote-detail-dialog.tsx`.
+**Severidad:** baja-media
+**Estado:** resuelto (15-dic-2026).
+**Ubicación:** `src/lib/money.ts`, `src/lib/utils.ts`, `src/lib/email-templates.ts`, PDFs, reportes y formularios.
 
-**Problema:** `formatCurrency` usa `es-ES`/USD, varias pantallas usan `es-MX` y `$`, y el producto habla de RUT/RUN/DNI chilenos. Los importes se formatean de formas distintas.
+**Problema:** `formatCurrency` usaba `es-ES`/USD, varias pantallas usaban `es-MX` y `$`, y el producto habla de RUT/RUN/DNI chilenos. Los importes se formateaban de formas distintas.
 
-**Recomendación:** definir una configuración única (`es-CL`/CLP o multi-moneda) y reutilizarla en toda la UI y PDFs.
+**Resolución:**
+
+- `src/lib/money.ts` es la fuente única: `CURRENCY = "CLP"`, `LOCALE = "es-CL"`, `formatCurrency` (sin decimales), `roundMoney` (half-up a peso entero), `calculateLineTotal` y `calculateTotals`.
+- UI, PDFs, correos, gráficos de reportes y CSV usan el mismo formato; las fechas se unificaron a `es-CL`.
+- El servidor recalcula líneas, subtotal, IVA y total con redondeo a pesos enteros; Zod exige `unitPrice`/`value` enteros y los formularios usan `step=1` en importes.
+- Nueva prueba `src/lib/__tests__/money.test.ts` para formato, redondeo y totales.
 
 **Esfuerzo:** bajo-medio.
 
@@ -1079,6 +1093,18 @@ Las discrepancias detectadas en la revisión inicial quedaron corregidas:
 - **Aislamiento:** listado, detalle, edición, archivado y reactivación se limitan por `userId`; los productos archivados no aparecen en los selectores.
 
 **Fuera de alcance:** stock, almacenes, categorías, unidades de medida, imágenes, importación CSV, historial de precios y monedas múltiples.
+
+### Ajuste transversal — Moneda CLP (15-dic-2026)
+
+> **Estado:** completado. Cierra R-33.
+
+- Moneda única **peso chileno (CLP)**, sin decimales, centralizada en `src/lib/money.ts`.
+- `formatCurrency` se reutiliza en UI, PDFs, correos, gráficos y CSV; `formatCurrency` de `src/lib/utils.ts` se mantiene como reexport para no romper imports.
+- `roundMoney` redondea a peso entero (half-up) y `calculateTotals` redondea cada línea y el IVA antes de sumar, tanto en cotizaciones como en facturas.
+- Validación Zod con importes enteros (`unitPrice`, `total`, `value`) y formularios con `step=1`.
+- **IVA por defecto unificado al 19%** (IVA chileno) en validaciones, formularios, API, schema Prisma y seed. La migración `20261215000000_iva_19` actualiza el valor por defecto de `quotes`, `invoices` y `products`, y pasa al 19% los productos de referencia que estaban al 16%; los documentos históricos conservan su tasa.
+- Fechas unificadas a `es-CL` en UI, PDFs, dashboard y reportes.
+- Prueba unitaria `money.test.ts` (formato, redondeo y totales) y E2E actualizados a `formatClp`.
 
 ---
 

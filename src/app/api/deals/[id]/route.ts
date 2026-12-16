@@ -7,6 +7,8 @@ import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { getDealDetail } from "@/lib/data/deals"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -18,13 +20,13 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const deal = await getDealDetail(session.user.id, id)
+        const deal = await getDealDetail(scope, id)
         if (!deal) {
             return NextResponse.json({ error: "Deal no encontrado" }, { status: 404 })
         }
@@ -41,18 +43,18 @@ export async function PATCH(
     { params }: { params: Promise<{ id: string }> }
 ) {
     const { id } = await params
-    const session = await auth()
 
     try {
         if (!isSameOrigin(request)) {
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const { success } = await mutationLimiter.limit(`deal:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`deal:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -89,7 +91,7 @@ export async function PATCH(
         if (parsed.data.clientId !== undefined) {
             if (parsed.data.clientId && parsed.data.clientId !== "none") {
                 const ownedClient = await prisma.client.findFirst({
-                    where: { id: parsed.data.clientId, userId: session.user.id },
+                    where: { id: parsed.data.clientId, ...tenantFilter(scope) },
                     select: { id: true },
                 })
                 if (!ownedClient) {
@@ -102,7 +104,7 @@ export async function PATCH(
         }
 
         await prisma.deal.update({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             data: updateData,
         })
 
@@ -119,7 +121,6 @@ export async function PATCH(
 
         console.error("deal_update_failed", {
             dealId: id,
-            userId: session?.user?.id,
             error,
         })
 
@@ -135,18 +136,18 @@ export async function DELETE(
     { params }: { params: Promise<{ id: string }> }
 ) {
     const { id } = await params
-    const session = await auth()
 
     try {
         if (!isSameOrigin(request)) {
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const { success } = await mutationLimiter.limit(`deal:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`deal:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -155,7 +156,7 @@ export async function DELETE(
         }
 
         const deal = await prisma.deal.deleteMany({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
         })
 
         if (deal.count === 0) {
@@ -166,7 +167,6 @@ export async function DELETE(
     } catch (error) {
         console.error("deal_delete_failed", {
             dealId: id,
-            userId: session?.user?.id,
             error,
         })
         return NextResponse.json(

@@ -65,6 +65,7 @@ export default defineConfig({
             APP_URL: baseURL,
             E2E: "true",
             EMAIL_TRANSPORT: "mock",
+            WORKSPACES: "true",
         },
     },
 })

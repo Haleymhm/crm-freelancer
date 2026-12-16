@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import type { QuoteStatus } from "@prisma/client"
-import { auth } from "@/lib/auth"
+import { getTenantScope } from "@/lib/workspaces/context"
 import { listQuotes } from "@/lib/data/quotes"
 import { listDealOptions } from "@/lib/data/deals"
 import {
@@ -19,8 +19,8 @@ interface CotizacionesPageProps {
 }
 
 export default async function CotizacionesPage({ searchParams }: CotizacionesPageProps) {
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await getTenantScope()
+    if (!scope) {
         redirect("/login")
     }
 
@@ -36,13 +36,13 @@ export default async function CotizacionesPage({ searchParams }: CotizacionesPag
 
     const [initialData, dealOptions] = await Promise.all([
         listQuotes({
-            userId: session.user.id,
+            scope,
             status: validStatus,
             search: initialSearch,
             cursor: currentCursor,
             limit: 20,
         }),
-        listDealOptions(session.user.id),
+        listDealOptions(scope),
     ])
 
     return (

@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation"
-import { auth } from "@/lib/auth"
+import { getTenantScope } from "@/lib/workspaces/context"
 import { getClientDetail } from "@/lib/data/clients"
 import { ClientDetailClient } from "@/components/clientes/client-detail-client"
 
@@ -8,13 +8,13 @@ interface ClientDetailPageProps {
 }
 
 export default async function ClientDetailPage({ params }: ClientDetailPageProps) {
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await getTenantScope()
+    if (!scope) {
         redirect("/login")
     }
 
     const { id } = await params
-    const detail = await getClientDetail(session.user.id, id)
+    const detail = await getClientDetail(scope, id)
     if (!detail) {
         notFound()
     }

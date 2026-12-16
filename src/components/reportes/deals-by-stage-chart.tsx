@@ -1,6 +1,7 @@
 "use client"
 
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts"
+import { formatCurrency } from "@/lib/money"
 
 interface DealsByStageProps {
     data: { stage: string; count: number; value: number }[]
@@ -25,7 +26,7 @@ export function DealsByStageChart({ data }: DealsByStageProps) {
                 <Tooltip
                     formatter={(value: number, name: string) => {
                         if (name === "count") return [`${value}`, "Cantidad"]
-                        if (name === "value") return [`$${value.toLocaleString("es-MX")}`, "Valor"]
+                        if (name === "value") return [formatCurrency(value), "Valor"]
                         return [value, name]
                     }}
                 />

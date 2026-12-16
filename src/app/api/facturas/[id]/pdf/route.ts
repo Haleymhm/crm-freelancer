@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma"
 import { invoiceSelect } from "@/lib/data/invoices"
 import { serializeLineItems } from "@/lib/data/serializers"
 import { renderInvoicePdf } from "@/lib/pdf"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const runtime = "nodejs"
 
@@ -12,14 +14,14 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
         const invoice = await prisma.invoice.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: invoiceSelect,
         })
 

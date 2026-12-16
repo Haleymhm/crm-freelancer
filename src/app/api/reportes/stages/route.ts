@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { auth } from "@/lib/auth"
 import { getDealsByStage } from "@/lib/dashboard-data"
+import { resolveTenantScope } from "@/lib/workspaces/context"
 import { parseDateRange } from "@/lib/reports/range"
 
 const noStoreHeaders = {
@@ -10,14 +11,14 @@ const noStoreHeaders = {
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { searchParams } = new URL(request.url)
         const range = parseDateRange(searchParams.get("from"), searchParams.get("to"))
-        const raw = await getDealsByStage(session.user.id, range)
+        const raw = await getDealsByStage(scope, range)
         const data = raw.map((item) => ({
             stage: item.stage,
             count: item._count.id,

@@ -13,6 +13,9 @@ import {
 import { productSchema } from "@/lib/validations/product"
 import { netPriceFromInput } from "@/lib/products/pricing"
 import { serializeProduct } from "@/lib/data/serializers"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { checkResourceLimit } from "@/lib/usage"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -21,8 +24,8 @@ const noStoreHeaders = {
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
@@ -32,7 +35,7 @@ export async function GET(request: NextRequest) {
             statusParam === "ALL" || statusParam === "ARCHIVED" ? statusParam : "ACTIVE"
 
         const result = await listProducts({
-            userId: session.user.id,
+            scope,
             search: searchParams.get("q") ?? searchParams.get("search"),
             status,
             cursor: searchParams.get("cursor"),
@@ -52,12 +55,12 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        const { success } = await mutationLimiter.limit(`product:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`product:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -76,8 +79,11 @@ export async function POST(request: NextRequest) {
             )
         }
 
+        const limit = await checkResourceLimit(scope.workspaceId, "products")
+        if (!limit.allowed) return limitReachedResponse(limit)
+
         const { code, name, description, unitPrice, taxRate, priceMode, active } = parsed.data
-        const finalCode = code || (await getNextProductCode(session.user.id))
+        const finalCode = code || (await getNextProductCode(scope))
         const netPrice = netPriceFromInput(unitPrice, taxRate, priceMode)
 
         const product = await prisma.product.create({
@@ -88,7 +94,8 @@ export async function POST(request: NextRequest) {
                 unitPrice: netPrice,
                 taxRate,
                 active,
-                userId: session.user.id,
+                userId: scope.userId,
+                workspaceId: scope.workspaceId,
             },
             select: productSelect,
         })

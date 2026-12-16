@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import Link from "next/link"
 import Image from "next/image"
 import { loginSchema, LoginFormData } from "@/lib/validations/auth"
+import { safeCallbackUrl } from "@/lib/safe-redirect"
 
 function getNotice(params: URLSearchParams): string {
     if (params.get("registered") === "true") {
@@ -32,6 +33,8 @@ function LoginContent() {
     const [loading, setLoading] = useState(false)
 
     const notice = getNotice(searchParams)
+    const suspended = searchParams.get("suspendida") === "true"
+    const callbackUrl = safeCallbackUrl(searchParams.get("callbackUrl"))
 
     const {
         register,
@@ -59,7 +62,7 @@ function LoginContent() {
             if (result?.error) {
                 setError("Credenciales incorrectas")
             } else {
-                router.push("/")
+                router.push(callbackUrl)
                 router.refresh()
             }
         } catch {
@@ -132,6 +135,15 @@ function LoginContent() {
                                 {notice}
                             </div>
                         )}
+                        {suspended && (
+                            <div
+                                role="alert"
+                                className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800"
+                            >
+                                Tu cuenta está suspendida. Contacta a soporte para revisar el
+                                caso.
+                            </div>
+                        )}
                         {error && (
                             <div className="text-sm text-red-500 text-left">
                                 {error}
@@ -143,7 +155,14 @@ function LoginContent() {
                     </form>
                     <div className="mt-4 text-center text-sm">
                         ¿No tienes una cuenta?{" "}
-                        <Link href="/registro" className="text-primary hover:underline">
+                        <Link
+                            href={
+                                callbackUrl === "/"
+                                    ? "/registro"
+                                    : `/registro?callbackUrl=${encodeURIComponent(callbackUrl)}`
+                            }
+                            className="text-primary hover:underline"
+                        >
                             Regístrate aquí
                         </Link>
                     </div>

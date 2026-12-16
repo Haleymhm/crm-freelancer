@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { mutationLimiter } from "@/lib/rate-limit"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export async function DELETE(
     request: NextRequest,
@@ -13,13 +15,13 @@ export async function DELETE(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
-        const { success } = await mutationLimiter.limit(`interaction:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`interaction:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -28,7 +30,7 @@ export async function DELETE(
         }
 
         const deleted = await prisma.interaction.deleteMany({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
         })
 
         if (deleted.count === 0) {

@@ -1,4 +1,5 @@
 import { Document, Page, Text, View, StyleSheet } from "@react-pdf/renderer"
+import { formatCurrency } from "@/lib/money"
 
 const styles = StyleSheet.create({
     page: {
@@ -128,11 +129,8 @@ interface QuotePdfProps {
     quote: Quote
 }
 
-const formatCurrency = (val: number | string) =>
-    `$${Number(val).toLocaleString("es-MX", { minimumFractionDigits: 2 })}`
-
 const formatDate = (dateStr: string) =>
-    new Date(dateStr).toLocaleDateString("es-MX", {
+    new Date(dateStr).toLocaleDateString("es-CL", {
         year: "numeric",
         month: "long",
         day: "numeric",
@@ -216,7 +214,7 @@ export function QuotePdf({ quote }: QuotePdfProps) {
                 )}
 
                 <Text style={styles.footer}>
-                    Documento generado el {new Date().toLocaleDateString("es-MX")}
+                    Documento generado el {new Date().toLocaleDateString("es-CL")}
                 </Text>
             </Page>
         </Document>

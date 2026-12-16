@@ -2,6 +2,8 @@
 
 Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y negocios de servicios. Cubre el ciclo completo desde el primer contacto con el cliente hasta la cotización y facturación, sin la complejidad de sistemas corporativos pesados.
 
+> **Roadmap SaaS:** [`SAAS_ROADMAP.md`](SAAS_ROADMAP.md) — conversión a SaaS por fases (despliegue, correo, planes, cobro, onboarding, equipos y cumplimiento).
+
 ## 🚀 Características Principales
 
 - **Dashboard Integrado:** Visualización de deals activos, ingresos del mes, cotizaciones pendientes, clientes nuevos, actividades recientes y recordatorios.
@@ -9,10 +11,11 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Pipeline de Ventas Kanban (`/pipeline`):** Tablero visual interactivo con etapas (`PROSPECTO`, `CONTACTADO`, `PROPUESTA_ENVIADA`, `NEGOCIACION`, `CERRADO_GANADO`, `CERRADO_PERDIDO`).
 - **Cotizaciones y Propuestas (`/cotizaciones`):** Creación con líneas de servicio, cálculo de impuestos en servidor, máquina de estados (`BORRADOR` → `ENVIADA` / `RECHAZADA` → `ACEPTADA`), sincronización automática con el Deal y exportación a PDF.
 - **Facturación (`/facturas`):** Generación de facturas desde deals o cotizaciones, control de estados (`PENDIENTE`, `PAGADA`, `VENCIDA`, `CANCELADA`), marcado automático de vencidas y PDF descargable.
-- **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por usuario, nombre, descripción, precio neto e IVA de referencia. Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
+- **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por workspace, nombre, descripción, precio neto e IVA de referencia (19% en Chile). Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
 - **Correos (`/correos`):** Envío de cotizaciones y facturas en PDF por Gmail SMTP, compositor de correos manuales y registro automático de cada envío como interacción `EMAIL`.
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
 - **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
+- **Equipo, roles e invitaciones (`/equipo`) — Fase 7.3 completada:** miembros del workspace con roles `OWNER`, `ADMIN` y `MEMBER`, invitación por correo con token de un solo uso y caducidad de 7 días, reenvío/revocación, cambio de rol, expulsión, transferencia de propiedad y auditoría de la actividad del equipo.
 - **Cuentas:** Registro con verificación de email opcional, recuperación de contraseña con token de un solo uso y revocación de sesiones JWT al cambiar la contraseña.
 
 ## 🛠️ Stack Tecnológico
@@ -23,12 +26,13 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Lenguaje:** [TypeScript](https://www.typescriptlang.org/) (Strict Mode)
 - **Formularios y Validación:** [React Hook Form](https://react-hook-form.com/) + [Zod](https://zod.dev/)
 - **Base de Datos y ORM:** PostgreSQL + [Prisma 6](https://www.prisma.io/)
+- **Moneda:** peso chileno (CLP), sin decimales; formato único `es-CL` en UI, PDFs, correos y CSV.
 - **Autenticación:** [Auth.js](https://authjs.dev/) (`next-auth@5.0.0-beta.32`, estrategia JWT)
 - **Gestor de Paquetes:** [pnpm](https://pnpm.io/)
 
 ## 🔌 API Routes
 
-Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de recursos por `userId`, esquemas Zod con `safeParse`, protección CSRF (`Origin` / `Sec-Fetch-Site`), límites de tamaño de payload (1 MB) y cabeceras `Cache-Control: no-store`:
+Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`TenantScope`) y validan pertenencia de recursos por `workspaceId` o por `userId` según el flag `WORKSPACES`, esquemas Zod con `safeParse`, protección CSRF (`Origin` / `Sec-Fetch-Site`), límites de tamaño de payload (1 MB) y cabeceras `Cache-Control: no-store`:
 
 - `POST /api/registro` — Registro de usuarios (contraseña >= 12 caracteres, rate limiting, respuesta anti-enumeración).
 - `GET/POST /api/auth/[...nextauth]` — Autenticación con rate limiting y bloqueo progresivo tras intentos fallidos.
@@ -45,6 +49,7 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - `POST /api/auth/verificar-email` — Verificación de correo con token de un solo uso.
 - `POST /api/email/test`, `POST /api/email/enviar` — Prueba SMTP y envío manual (solo la cuenta configurada).
 - `POST /api/cotizaciones/[id]/enviar`, `POST /api/facturas/[id]/enviar` — Envío por correo con PDF adjunto.
+- `POST /api/equipo/invitaciones`, `POST /api/equipo/invitaciones/[id]` (`REENVIAR`/`REVOCAR`), `PATCH/DELETE /api/equipo/miembros/[id]`, `POST /api/equipo/transferir` — Gestión de equipo e invitaciones con permisos por rol.
 - `GET /api/cotizaciones/[id]/pdf`, `GET /api/facturas/[id]/pdf` — Descarga del PDF generado en servidor.
 - `GET /api/health` — Healthcheck público: comprueba la base de datos y devuelve `200` o `503` con latencia y uptime.
 
@@ -57,6 +62,52 @@ Todas las rutas privadas validan sesión (`session.user.id`), pertenencia de rec
 - **Rate limiting:** ventana deslizante por IP/usuario y bloqueo progresivo en login. Usa Redis/Upstash si se definen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (recomendado en producción multi-instancia) y cae a memoria del proceso si no está configurado o Redis falla.
 - **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, Vitest, `pnpm audit --prod`, verificación de cabeceras y un job E2E separado con PostgreSQL + Playwright) y [`.github/dependabot.yml`](.github/dependabot.yml).
 
+## 🛡️ Administración (staff)
+
+El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario normal es redirigido al dashboard sin ver la sección.
+
+- **Promover o revocar staff:** `pnpm admin promote persona@dominio.cl` y `pnpm admin demote persona@dominio.cl`. `pnpm admin list` muestra el staff actual.
+- **Panel:** métricas de cuentas (totales, verificadas, activas en 7 días y documentos), búsqueda por email, nombre o RUT, y listado paginado.
+- **Detalle de usuario:** estado de la cuenta, último acceso y uso (clientes, deals, cotizaciones, facturas y productos).
+- **Acciones de soporte**, disponibles solo desde el detalle del usuario:
+  - **Suspender / reactivar:** la cuenta pierde el acceso de inmediato (login, sesión y JWT), con motivo opcional. No se puede suspender la propia cuenta ni a otro miembro del staff.
+  - **Revocar sesiones:** invalida los JWT activos; el usuario debe iniciar sesión de nuevo.
+  - **Reenviar verificación:** envía un nuevo enlace al correo pendiente (requiere SMTP configurado).
+  - **Generar enlace de restablecimiento:** token de un solo uso válido 60 minutos para compartir por un canal seguro.
+  - **Notas internas:** contexto de soporte visible solo para staff.
+  - **Impersonar cuenta:** inicia una sesión de hasta 30 minutos como el usuario, con motivo obligatorio. Muestra un banner permanente con cuenta atrás y salida explícita, queda auditada al iniciar, finalizar o expirar, y no concede acceso al backoffice ni permite impersonar a otro staff, a la propia cuenta o a cuentas suspendidas.
+- **Auditoría:** cada consulta al detalle y cada acción quedan registradas en `admin_audit_logs` con staff, usuario objetivo, IP, fecha y metadatos.
+- El rol se valida en la base de datos en cada acceso al backoffice; revocar `STAFF` surte efecto de inmediato. El rol de la sesión se refresca cada 5 minutos para la navegación.
+- La cabecera muestra siempre el nombre y el rol (`Staff`/`Usuario`) de la sesión actual.
+- **Antiabuso:** el registro bloquea dominios desechables y limita cuentas por IP y por dispositivo; los envíos de correo tienen cuota diaria por cuenta con suspensión automática al excederla.
+- **Runbook de soporte:** criterios de suspensión, procedimientos y macros de respuesta en [docs/runbook-soporte.md](docs/runbook-soporte.md).
+
+## 🏢 Workspaces y equipos
+
+Cada cuenta pertenece a un **workspace**, que agrupa los datos de negocio (clientes, deals, cotizaciones, facturas, productos, interacciones y recordatorios). Desde la 7.2 la aplicación lee y escribe **por workspace**, con el flag `WORKSPACES` como interruptor de lecturas.
+
+- **Modelos:** `workspaces` (nombre y `slug` único), `memberships` (rol `OWNER`, `ADMIN` o `MEMBER` por usuario), `invitations` (email, rol, hash SHA-256 del token, caducidad a 7 días, `acceptedAt`, `acceptedByUserId` y `revokedAt`) y `workspace_audit_logs` (auditoría de la composición del tenant, separada de `AdminAuditLog`).
+- **`workspaceId` en las tablas de negocio:** es nullable y convive con `userId`, que se conserva como autor del registro para poder auditar quién creó cada cosa.
+- **Contexto de tenant (`TenantScope`):** cada petición resuelve `userId`, `workspaceId` y `mode` desde la sesión. El `workspaceId` activo se valida contra `memberships` en base de datos, aunque viaje en el JWT: revocar una membership surte efecto de inmediato y un token manipulado no da acceso. Si un usuario no tiene workspace, se le crea el personal (autocuración).
+- **Flag `WORKSPACES`:** con `WORKSPACES=true` las lecturas filtran por `workspaceId`; apagado (por defecto) filtran por `userId`, que es el comportamiento previo. Las **escrituras siempre** guardan `workspaceId` y `userId`, así que los datos quedan completos al activar el flag. El servidor E2E de Playwright lo activa.
+- **Numeración y códigos por workspace:** `document_sequences` usa la clave `(workspaceId, type, year)`, y los números de cotización/factura y el código de producto son únicos por workspace. No dependen del flag: la numeración es una garantía de integridad.
+- **Colaboración real:** para que dos miembros de un mismo workspace compartan datos hay que activar `WORKSPACES=true`. Con el flag apagado (valor por defecto) las lecturas siguen filtrando por `userId` aunque compartan workspace; no es una fuga (cada uno ve solo lo suyo), pero tampoco es trabajo compartido.
+- **Roles y permisos:** `OWNER` puede todo, incluida la transferencia de propiedad; `ADMIN` gestiona miembros e invitaciones de rango `MEMBER` y los datos del CRM, sin tocar al `OWNER` ni a otros `ADMIN`; `MEMBER` usa el CRM y ve el equipo, sin gestionarlo. El rol se lee de `memberships` en cada petición, nunca del JWT, y los endpoints de gestión responden `403` sin permiso. La matriz vive en `src/lib/workspaces/permissions.ts`.
+- **Invitaciones:** el email se normaliza y valida; no se invita a miembros existentes ni se duplica una pendiente. El token en claro (64 hex) solo viaja en el correo; en base de datos se guarda su hash SHA-256 y caduca en 7 días. Reenviar regenera el token y revoca la anterior; revocar deja el enlace inutilizable. La aceptación es atómica y de un solo uso, exige sesión con el email invitado, crea la membership de forma idempotente y cambia el workspace activo. El enlace conserva `callbackUrl` al pasar por login o registro. Hay rate limit específico y cada paso queda auditado.
+- **Transferencia de propiedad:** solo el `OWNER` puede iniciarla hacia otro miembro; se ejecuta en una transacción serializable que deja al objetivo como `OWNER` y al anterior como `ADMIN`, garantizando exactamente un propietario. Un cambio de rol normal nunca asigna ni quita la propiedad.
+- **Auditoría del equipo:** `workspace_audit_logs` registra invitación enviada/reenviada/revocada/aceptada, cambios de rol, expulsiones y transferencias con actor, objetivo, IP, fecha y metadatos.
+- **Workspace personal:** toda cuenta nueva recibe el suyo con rol `OWNER` en la misma transacción que la creación del usuario, así que nunca quedan cuentas huérfanas. La creación fuera de transacción tolera carreras por la restricción única releyendo la membership.
+- **Cambio de workspace:** el selector del sidebar actualiza el `workspaceId` de la sesión mediante un server action que valida la membership y refresca los datos. Durante una impersonación el workspace activo es el del usuario objetivo y el selector queda bloqueado.
+- **Backfill:** la migración `20261215211706_fase7_workspaces_schema` crea el workspace personal de cada usuario existente y asocia sus registros de negocio. Es idempotente: se puede reejecutar sin duplicar nada.
+- **Operación:** `pnpm workspace verify` informa de los registros que siguen sin workspace y `pnpm workspace backfill` los asocia (sin tocar nada si ya están correctos).
+
+```bash
+# Audita que ningún registro quede sin workspace
+pnpm workspace verify
+
+# Crea los workspaces que falten y asocia los registros huérfanos
+pnpm workspace backfill
+```
 ## 📋 Requisitos Previos
 
 - Node.js (v22 recomendado)
@@ -133,6 +184,7 @@ APP_URL="http://localhost:3000"
 - La verificación de email es opcional; para exigirla al iniciar sesión define `REQUIRE_EMAIL_VERIFICATION="true"` (no la actives hasta verificar tu propia cuenta).
 - Si el SMTP no está configurado, la app funciona igual y `/correos` muestra un aviso; el registro y el reset simplemente no envían correo.
 - Límite de Gmail: ~500 destinatarios/día en cuentas gratuitas. No sirve para campañas masivas.
+- Cuota antiabuso por cuenta: 50 correos en 24 horas (`EMAIL_DAILY_QUOTA`). Al superarla, la cuenta se suspende automáticamente y queda auditada.
 - Si el hosting bloquea SMTP saliente (puertos 465/587), habría que migrar a Gmail API con OAuth2.
 
 ## 📜 Scripts Disponibles
@@ -149,13 +201,15 @@ APP_URL="http://localhost:3000"
 - `pnpm run test:e2e:report`: Abre el último informe HTML de Playwright.
 - `pnpm exec tsc --noEmit`: Verifica tipos con TypeScript.
 - `pnpm run seed`: Carga datos de ejemplo (idempotente, solo desarrollo).
+- `pnpm admin list|promote|demote <email>`: Gestiona el rol `STAFF` del backoffice.
+- `pnpm workspace backfill|verify`: Crea los workspaces personales que falten y audita que ningún registro quede sin workspace.
 - `pnpm run postinstall`: Ejecuta `prisma generate`.
 
 ## 🧪 Pruebas
 
 ### Unitarias e integración
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP y catálogo de productos. La suite actual contiene **55 pruebas**.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras. La suite actual contiene **163 pruebas**.
 
 ```bash
 pnpm test
@@ -165,14 +219,18 @@ Se ejecutan también en CI en cada push y pull request. La configuración está 
 
 ### E2E con Playwright
 
-La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **7 flujos**:
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **21 pruebas** sobre los flujos críticos:
 
 - login válido e inválido;
+- registro con un dominio de correo desechable;
 - crear, editar y eliminar clientes;
 - crear una cotización, cambiar su estado y descargar el PDF;
 - facturar desde una cotización sin duplicar el impuesto;
 - crear y enviar una factura, comprobando `sentAt`;
-- exportar deals y facturas a CSV y validar cabecera y contenido.
+- exportar deals y facturas a CSV y validar cabecera y contenido;
+- administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`;
+- workspaces: aislamiento entre workspaces en lecturas, API y detalle ajeno, y cambio de workspace desde el sidebar con datos refrescados y persistentes tras recargar.
+- equipo: invitar por correo y aceptar la invitación como segundo usuario, workspace compartido con `WORKSPACES=true`, `MEMBER` bloqueado en la API (403), revocación de invitación, cambio de rol auditado y transferencia de propiedad con un único propietario.
 
 ```bash
 # Instala el navegador una vez
@@ -183,7 +241,7 @@ E2E_DATABASE_URL="postgresql://user:password@localhost:5432/crm_e2e?schema=publi
   pnpm run test:e2e
 ```
 
-`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea un usuario/cliente/deal de prueba y lo elimina al terminar. El transporte SMTP se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`; Playwright configura ambas variables en su servidor web.
+`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea un usuario/cliente/deal de prueba y lo elimina al terminar. El transporte SMTP se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`, y Playwright activa `WORKSPACES=true` en su servidor web.
 
 En fallos se guardan captura, vídeo y trace en `test-results/`, además de un informe HTML en `playwright-report/`. En CI se ejecutan en un job separado con PostgreSQL 16 como servicio y se suben los diagnósticos cuando el job falla.
 
@@ -210,6 +268,12 @@ Para revisar el estado: `pnpm exec prisma migrate status`. Si la base ya existí
 La migración `20261213000000_fase2_email_auth` añade `users.emailVerified`, `users.tokenVersion`, `invoices.sentAt` y la tabla `verification_tokens`.
 
 La migración `20261214000000_fase4_products` añade la tabla `products`; es aditiva y no modifica `quotes` ni `invoices`. Las referencias de producto en cotizaciones se guardan como `productId` opcional dentro del JSON `items`, sin normalizar las líneas.
+
+La migración `20261215211706_fase7_workspaces_schema` añade las tablas `workspaces`, `memberships` e `invitations`, y la columna nullable `workspaceId` en las tablas de negocio. Incluye el backfill que da a cada usuario un workspace personal con rol `OWNER` y asocia sus registros; es idempotente.
+
+La migración `20261216090000_fase7_workspace_context` pasa la unicidad de numeración y códigos a clave de workspace (`document_sequences`, `quotes`, `invoices` y `products`). Reaplica el backfill de forma idempotente, fusiona secuencias duplicadas conservando el valor mayor y aborta con un mensaje claro si detecta números de documento repetidos dentro de un workspace.
+
+La migración `20261216120000_fase7_team_roles` añade `workspace_audit_logs` y las columnas `invitations.acceptedByUserId` y `invitations.revokedAt`. Es aditiva y no requiere backfill.
 
 ## 🤝 Reglas de Contribución y Codificación
 

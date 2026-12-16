@@ -1,18 +1,50 @@
 import { expect, type Page } from "@playwright/test"
 import {
     E2E_BASELINE_DEAL,
+    E2E_BILLING_USER,
+    E2E_STAFF_USER,
+    E2E_SUSPENDABLE_USER,
+    E2E_TEAM_INVITEE,
+    E2E_TEAM_OWNER,
     E2E_TEST_USER,
     futureIsoDate,
 } from "./test-data"
 
-export async function loginAsE2eUser(page: Page): Promise<void> {
+async function loginAs(
+    page: Page,
+    user: { email: string; password: string }
+): Promise<void> {
     await page.goto("/login")
-    await page.getByLabel("Correo electrónico", { exact: true }).fill(E2E_TEST_USER.email)
-    await page.getByLabel("Contraseña", { exact: true }).fill(E2E_TEST_USER.password)
+    await page.getByLabel("Correo electrónico", { exact: true }).fill(user.email)
+    await page.getByLabel("Contraseña", { exact: true }).fill(user.password)
     await page.getByRole("button", { name: "Iniciar Sesión", exact: true }).click()
 
     await expect(page).toHaveURL(/\/$/)
     await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible()
+}
+
+export async function loginAsE2eUser(page: Page): Promise<void> {
+    await loginAs(page, E2E_TEST_USER)
+}
+
+export async function loginAsStaff(page: Page): Promise<void> {
+    await loginAs(page, E2E_STAFF_USER)
+}
+
+export async function loginAsSuspendable(page: Page): Promise<void> {
+    await loginAs(page, E2E_SUSPENDABLE_USER)
+}
+
+export async function loginAsTeamOwner(page: Page): Promise<void> {
+    await loginAs(page, E2E_TEAM_OWNER)
+}
+
+export async function loginAsTeamInvitee(page: Page): Promise<void> {
+    await loginAs(page, E2E_TEAM_INVITEE)
+}
+
+export async function loginAsBillingUser(page: Page): Promise<void> {
+    await loginAs(page, E2E_BILLING_USER)
 }
 
 export async function selectDeal(page: Page, dialog: ReturnType<Page["getByRole"]>) {
@@ -49,7 +81,7 @@ export async function createQuote(
     await dialog.getByLabel("Descripción del ítem 1", { exact: true }).fill(options.description)
     await dialog.getByLabel("Cantidad del ítem 1", { exact: true }).fill(String(quantity))
     await dialog.getByLabel("Precio unitario del ítem 1", { exact: true }).fill(String(unitPrice))
-    await dialog.getByLabel("Impuesto (%)", { exact: true }).fill("16")
+    await dialog.getByLabel("Impuesto (%)", { exact: true }).fill("19")
     await dialog.getByRole("button", { name: "Crear Cotización", exact: true }).click()
 
     await expect(dialog).toBeHidden()
@@ -95,7 +127,7 @@ export async function createInvoice(
         await dialog.getByLabel("Descripción del ítem 1", { exact: true }).fill(options.description)
         await dialog.getByLabel("Cantidad del ítem 1", { exact: true }).fill(String(quantity))
         await dialog.getByLabel("Precio unitario del ítem 1", { exact: true }).fill(String(unitPrice))
-        await dialog.getByLabel("Impuesto (%)", { exact: true }).fill("16")
+        await dialog.getByLabel("Impuesto (%)", { exact: true }).fill("19")
     }
 
     await dialog.getByLabel("Fecha de vencimiento *", { exact: true }).fill(futureIsoDate())

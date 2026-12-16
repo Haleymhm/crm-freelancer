@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma"
 import type { PaginatedResult, QuoteDTO } from "@/types/crm"
 import { buildPaginatedResult, normalizeCursor, normalizeLimit } from "./pagination"
 import { serializeQuote } from "./serializers"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 export const quoteSelect = {
     id: true,
@@ -30,7 +32,7 @@ export const quoteSelect = {
 } satisfies Prisma.QuoteSelect
 
 export interface ListQuotesParams {
-    userId: string
+    scope: TenantScope
     dealId?: string | null
     status?: QuoteStatus | null
     search?: string | null
@@ -39,7 +41,7 @@ export interface ListQuotesParams {
 }
 
 export async function listQuotes({
-    userId,
+    scope,
     dealId,
     status,
     search,
@@ -51,7 +53,7 @@ export async function listQuotes({
     const trimmedSearch = search?.trim()
 
     const where: Prisma.QuoteWhereInput = {
-        userId,
+        ...tenantFilter(scope),
         ...(dealId && { dealId }),
         ...(status && { status }),
         ...(trimmedSearch && {

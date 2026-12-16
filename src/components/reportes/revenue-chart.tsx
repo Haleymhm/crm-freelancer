@@ -1,6 +1,7 @@
 "use client"
 
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts"
+import { formatCurrency } from "@/lib/money"
 
 interface RevenueChartProps {
     data: { month: string; revenue: number }[]
@@ -14,10 +15,7 @@ export function RevenueChart({ data }: RevenueChartProps) {
                 <XAxis dataKey="month" />
                 <YAxis />
                 <Tooltip
-                    formatter={(value: number) => [
-                        `$${value.toLocaleString("es-MX")}`,
-                        "Ingresos",
-                    ]}
+                    formatter={(value: number) => [formatCurrency(value), "Ingresos"]}
                 />
                 <Bar dataKey="revenue" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
             </BarChart>

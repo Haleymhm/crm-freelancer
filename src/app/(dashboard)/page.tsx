@@ -1,16 +1,19 @@
-import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { getTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter, type TenantScope } from "@/lib/workspaces/scope"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { DollarSign, FileText, Users, ArrowUpRight, ArrowDownRight } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
 import { RecentActivities } from "@/components/dashboard/recent-activities"
 import { PendingReminders } from "@/components/dashboard/pending-reminders"
+import { BillingUsageCard } from "@/components/billing/billing-usage-card"
 import { getRecentInteractions, getPendingReminders } from "@/lib/dashboard-data"
+import { getBillingOverview } from "@/lib/usage"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Plus, UserPlus, Kanban } from "lucide-react"
 
-async function getDashboardStats(userId: string) {
+async function getDashboardStats(scope: TenantScope) {
     const currentDate = new Date()
     const firstDayOfMonth = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1)
     const lastMonthStart = new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1)
@@ -26,13 +29,13 @@ async function getDashboardStats(userId: string) {
     ] = await Promise.all([
         prisma.deal.count({
             where: {
-                userId,
+                ...tenantFilter(scope),
                 stage: { notIn: ["CERRADO_GANADO", "CERRADO_PERDIDO"] },
             },
         }),
         prisma.deal.aggregate({
             where: {
-                userId,
+                ...tenantFilter(scope),
                 stage: "CERRADO_GANADO",
                 closedAt: { gte: firstDayOfMonth },
             },
@@ -40,19 +43,19 @@ async function getDashboardStats(userId: string) {
         }),
         prisma.quote.count({
             where: {
-                deal: { userId },
+                ...tenantFilter(scope),
                 status: "ENVIADA",
             },
         }),
         prisma.client.count({
             where: {
-                userId,
+                ...tenantFilter(scope),
                 createdAt: { gte: firstDayOfMonth },
             },
         }),
         prisma.deal.aggregate({
             where: {
-                userId,
+                ...tenantFilter(scope),
                 stage: "CERRADO_GANADO",
                 closedAt: { gte: lastMonthStart, lte: lastMonthEnd },
             },
@@ -60,7 +63,7 @@ async function getDashboardStats(userId: string) {
         }),
         prisma.deal.aggregate({
             where: {
-                userId,
+                ...tenantFilter(scope),
                 stage: { notIn: ["CERRADO_GANADO", "CERRADO_PERDIDO"] },
             },
             _sum: { value: true },
@@ -84,13 +87,15 @@ async function getDashboardStats(userId: string) {
 }
 
 export default async function DashboardPage() {
-    const session = await auth()
-    if (!session?.user?.id) return null
+    const scope = await getTenantScope()
+    if (!scope) return null
 
-    const userId = session.user.id
-    const stats = await getDashboardStats(userId)
-    const recentInteractions = await getRecentInteractions(userId)
-    const pendingReminders = await getPendingReminders(userId)
+    const [stats, recentInteractions, pendingReminders, billing] = await Promise.all([
+        getDashboardStats(scope),
+        getRecentInteractions(scope),
+        getPendingReminders(scope),
+        getBillingOverview(scope.workspaceId),
+    ])
 
     return (
         <div className="space-y-6">
@@ -136,6 +141,8 @@ export default async function DashboardPage() {
                     href="/clientes"
                 />
             </div>
+
+            {billing ? <BillingUsageCard overview={billing} /> : null}
 
             {/* Quick Actions */}
             <Card>

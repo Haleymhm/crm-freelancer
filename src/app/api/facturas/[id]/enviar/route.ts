@@ -14,8 +14,15 @@ import {
 } from "@/lib/email"
 import { renderInvoiceEmail } from "@/lib/email-templates"
 import { renderInvoicePdf } from "@/lib/pdf"
+import {
+    consumeEmailQuota,
+    emailQuotaErrorMessage,
+} from "@/lib/antiabuse/email-quota"
 import { invoiceSelect } from "@/lib/data/invoices"
 import { serializeInvoice, serializeLineItems } from "@/lib/data/serializers"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 export const runtime = "nodejs"
 
@@ -29,10 +36,11 @@ export async function POST(
         }
 
         const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(session)
+        if (!session?.user?.id || !scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
-        const userId = session.user.id
+        const userId = scope.userId
 
         if (!isEmailConfigured()) {
             return NextResponse.json(
@@ -69,7 +77,7 @@ export async function POST(
 
         const { id } = await params
         const invoice = await prisma.invoice.findFirst({
-            where: { id, userId },
+            where: { id, ...tenantFilter(scope) },
             select: {
                 id: true,
                 status: true,
@@ -115,6 +123,22 @@ export async function POST(
                         "El cliente no tiene un correo válido. Indica un destinatario manualmente.",
                 },
                 { status: 400 }
+            )
+        }
+
+        const quota = await consumeEmailQuota(
+            userId,
+            "invoice",
+            recipient.data,
+            scope.workspaceId
+        )
+        if (!quota.allowed) {
+            if (quota.reason === "PLAN_LIMIT") {
+                return limitReachedResponse(quota.evaluation)
+            }
+            return NextResponse.json(
+                { error: emailQuotaErrorMessage(quota) },
+                { status: 429 }
             )
         }
 
@@ -186,6 +210,7 @@ export async function POST(
                         clientId: invoice.deal.client?.id ?? null,
                         dealId: invoice.deal.id,
                         userId,
+                        workspaceId: scope.workspaceId,
                         interactionDate: now,
                     },
                 })

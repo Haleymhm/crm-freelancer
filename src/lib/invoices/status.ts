@@ -1,6 +1,8 @@
 import "server-only"
 import type { InvoiceStatus } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 /**
  * Una factura está vencida cuando sigue pendiente y su fecha de vencimiento ya
@@ -18,17 +20,17 @@ export function isInvoiceOverdue(
 }
 
 /**
- * Sincroniza perezosamente el estado de las facturas vencidas del usuario.
+ * Sincroniza perezosamente el estado de las facturas vencidas del workspace.
  * Se llama antes de listar/leer facturas para que el filtro VENCIDA y el
  * dashboard reflejen la realidad sin depender de un cron externo.
  */
-export async function markOverdueInvoices(userId: string): Promise<number> {
+export async function markOverdueInvoices(scope: TenantScope): Promise<number> {
     const startOfToday = new Date()
     startOfToday.setUTCHours(0, 0, 0, 0)
 
     const result = await prisma.invoice.updateMany({
         where: {
-            userId,
+            ...tenantFilter(scope),
             status: "PENDIENTE",
             dueDate: { lt: startOfToday },
         },

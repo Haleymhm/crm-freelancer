@@ -38,19 +38,22 @@ describe("createDealSchema", () => {
     it("convierte el valor numérico y exige una etapa válida", () => {
         const parsed = createDealSchema.parse({
             title: "Proyecto",
-            value: "1500.50",
+            value: "1500",
             stage: "NEGOCIACION",
         })
-        expect(parsed.value).toBe(1500.5)
+        expect(parsed.value).toBe(1500)
         expect(parsed.stage).toBe("NEGOCIACION")
     })
 
-    it("rechaza etapas desconocidas y valores negativos", () => {
+    it("rechaza etapas desconocidas, valores negativos y montos con decimales", () => {
         expect(
             createDealSchema.safeParse({ title: "X", value: 10, stage: "INVENTADA" }).success
         ).toBe(false)
         expect(
             createDealSchema.safeParse({ title: "X", value: -1, stage: "PROSPECTO" }).success
+        ).toBe(false)
+        expect(
+            createDealSchema.safeParse({ title: "X", value: "1500.50", stage: "PROSPECTO" }).success
         ).toBe(false)
     })
 })
@@ -58,9 +61,9 @@ describe("createDealSchema", () => {
 describe("createQuoteSchema", () => {
     const item = { description: "Diseño", quantity: 1, unitPrice: 100, total: 100 }
 
-    it("aplica taxRate 16 por defecto y exige al menos un ítem", () => {
+    it("aplica taxRate 19 por defecto y exige al menos un ítem", () => {
         const parsed = createQuoteSchema.parse({ dealId: "deal-1", items: [item] })
-        expect(parsed.taxRate).toBe(16)
+        expect(parsed.taxRate).toBe(19)
         expect(createQuoteSchema.safeParse({ dealId: "deal-1", items: [] }).success).toBe(false)
     })
 

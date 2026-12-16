@@ -12,7 +12,7 @@ describe("productSchema", () => {
         name: "Diseño web",
         description: "Diseño de una landing page",
         unitPrice: 100,
-        taxRate: 16,
+        taxRate: 19,
         priceMode: "NET" as const,
         active: true,
     }
@@ -24,7 +24,7 @@ describe("productSchema", () => {
         })
 
         expect(parsed.code).toBeUndefined()
-        expect(parsed.taxRate).toBe(16)
+        expect(parsed.taxRate).toBe(19)
         expect(parsed.priceMode).toBe("NET")
         expect(parsed.active).toBe(true)
 

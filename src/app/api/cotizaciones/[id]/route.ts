@@ -10,6 +10,9 @@ import {
     QUOTE_STATUSES,
     syncDealStageForQuote,
 } from "@/lib/quotes/transitions"
+import { calculateLineTotal, calculateTotals } from "@/lib/money"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
 type QuoteItem = {
     productId?: string | null
@@ -50,34 +53,21 @@ const quoteSelect = {
 
 type QuoteStatus = (typeof QUOTE_STATUSES)[number]
 
-/**
- * Calcula los totales de la cotización en el servidor.
- */
-function calculateTotals(
-    items: { quantity: number; unitPrice: number }[],
-    taxRate: number
-) {
-    const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
-    const tax = subtotal * (taxRate / 100)
-    const total = subtotal + tax
-    return { subtotal, tax, total }
-}
-
 // GET /api/cotizaciones/[id] — Obtiene el detalle de una cotización
 export async function GET(
     _request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
         const quote = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: quoteSelect,
         })
 
@@ -102,15 +92,15 @@ export async function PUT(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
         const existing = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
         })
 
         if (!existing) {
@@ -124,7 +114,7 @@ export async function PUT(
             )
         }
 
-        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`quote:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -149,7 +139,7 @@ export async function PUT(
         const existingSubtotal = Number(existing.subtotal)
         const existingTax = Number(existing.tax)
         const derivedTaxRate =
-            existingSubtotal > 0 ? Math.round((existingTax / existingSubtotal) * 10000) / 100 : 16
+            existingSubtotal > 0 ? Math.round((existingTax / existingSubtotal) * 10000) / 100 : 19
         const rateToUse = taxRate ?? derivedTaxRate
         const { subtotal, tax, total } = calculateTotals(itemsToUpdate, rateToUse)
 
@@ -162,7 +152,7 @@ export async function PUT(
         ]
         if (productIds.length > 0) {
             const ownedProducts = await prisma.product.findMany({
-                where: { id: { in: productIds }, userId: session.user.id },
+                where: { id: { in: productIds }, ...tenantFilter(scope) },
                 select: { id: true },
             })
             if (ownedProducts.length !== productIds.length) {
@@ -175,7 +165,7 @@ export async function PUT(
 
         const processedItems = itemsToUpdate.map((item) => ({
             ...item,
-            total: item.quantity * item.unitPrice,
+            total: calculateLineTotal(item.quantity, item.unitPrice),
         }))
 
         const updated = await prisma.quote.update({
@@ -213,14 +203,14 @@ export async function PATCH(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
-        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`quote:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },
@@ -241,7 +231,7 @@ export async function PATCH(
         const nextStatus = status as QuoteStatus
 
         const existing = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: { id: true, dealId: true, status: true, deal: { select: { stage: true } } },
         })
 
@@ -297,15 +287,15 @@ export async function DELETE(
             return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
         }
 
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
         const { id } = await params
 
         const existing = await prisma.quote.findFirst({
-            where: { id, userId: session.user.id },
+            where: { id, ...tenantFilter(scope) },
             select: { id: true, status: true },
         })
 
@@ -320,7 +310,7 @@ export async function DELETE(
             )
         }
 
-        const { success } = await mutationLimiter.limit(`quote:${session.user.id}`)
+        const { success } = await mutationLimiter.limit(`quote:${scope.userId}`)
         if (!success) {
             return NextResponse.json(
                 { error: "Demasiadas solicitudes. Intenta más tarde." },

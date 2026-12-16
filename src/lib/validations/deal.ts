@@ -20,8 +20,9 @@ export const createDealSchema = z
         value: z.coerce
             .number()
             .finite("El valor debe ser numérico")
+            .int("El valor debe ser un monto entero en pesos")
             .nonnegative("El valor debe ser mayor o igual a 0")
-            .max(99_999_999.99, "El valor excede el máximo permitido"),
+            .max(99_999_999, "El valor excede el máximo permitido"),
         stage: dealStageSchema,
         clientId: z
             .union([z.string().trim().min(1).max(100), z.literal("none"), z.literal(""), z.null()])

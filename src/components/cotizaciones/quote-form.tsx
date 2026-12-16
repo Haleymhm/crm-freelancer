@@ -26,6 +26,7 @@ import {
 import { useToast } from "@/components/ui/toast"
 import { createQuoteSchema, type CreateQuoteData } from "@/lib/validations/quote"
 import { formatCurrency } from "@/lib/utils"
+import { calculateLineTotal, roundMoney } from "@/lib/money"
 import {
     Package,
     PackagePlus,
@@ -101,7 +102,7 @@ function QuoteFormBody({
                     total: 0,
                 },
             ],
-            taxRate: 16,
+            taxRate: 19,
             validUntil: "",
             notes: "",
         },
@@ -114,10 +115,10 @@ function QuoteFormBody({
     const subtotal =
         watchedItems?.reduce(
             (sum, item) =>
-                sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
+                sum + calculateLineTotal(Number(item.quantity), Number(item.unitPrice)),
             0
         ) ?? 0
-    const taxAmount = subtotal * ((Number(watchedTaxRate) || 0) / 100)
+    const taxAmount = roundMoney(subtotal * ((Number(watchedTaxRate) || 0) / 100))
     const total = subtotal + taxAmount
 
     useEffect(() => {
@@ -217,7 +218,7 @@ function QuoteFormBody({
             shouldDirty: true,
             shouldValidate: true,
         })
-        setValue(`items.${index}.unitPrice`, product.unitPrice, {
+        setValue(`items.${index}.unitPrice`, roundMoney(product.unitPrice), {
             shouldDirty: true,
             shouldValidate: true,
         })
@@ -259,7 +260,7 @@ function QuoteFormBody({
                 productId: product.id,
                 description: product.name,
                 quantity: 1,
-                unitPrice: product.unitPrice,
+                unitPrice: roundMoney(product.unitPrice),
                 total: 0,
             }))
         )
@@ -275,7 +276,7 @@ function QuoteFormBody({
             const normalizedItems = data.items.map((item) => ({
                 ...item,
                 productId: item.productId || null,
-                total: (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0),
+                total: calculateLineTotal(Number(item.quantity), Number(item.unitPrice)),
             }))
 
             const response = await fetch("/api/cotizaciones", {
@@ -429,9 +430,10 @@ function QuoteFormBody({
                                 </div>
 
                                 {fields.map((field, index) => {
-                                    const lineTotal =
-                                        (Number(watchedItems?.[index]?.quantity) || 0) *
-                                        (Number(watchedItems?.[index]?.unitPrice) || 0)
+                                    const lineTotal = calculateLineTotal(
+                                        Number(watchedItems?.[index]?.quantity),
+                                        Number(watchedItems?.[index]?.unitPrice)
+                                    )
                                     const selectedProductId = watchedItems?.[index]?.productId ?? NO_PRODUCT
 
                                     return (
@@ -479,8 +481,8 @@ function QuoteFormBody({
                                             <Input
                                                 aria-label={`Precio unitario del ítem ${index + 1}`}
                                                 type="number"
-                                                min={0}
-                                                step={0.01}
+                                                min={1}
+                                                step={1}
                                                 className="text-right"
                                                 {...register(`items.${index}.unitPrice`, {
                                                     valueAsNumber: true,

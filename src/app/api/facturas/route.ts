@@ -7,7 +7,12 @@ import { readJsonBody } from "@/lib/http/request"
 import { mutationLimiter } from "@/lib/rate-limit"
 import { nextInvoiceNumber } from "@/lib/numbering"
 import { invoiceSelect, listInvoices } from "@/lib/data/invoices"
+import { calculateLineTotal, calculateTotals } from "@/lib/money"
 import type { InvoiceStatus } from "@prisma/client"
+import { resolveTenantScope } from "@/lib/workspaces/context"
+import { tenantFilter } from "@/lib/workspaces/scope"
+import { checkResourceLimit } from "@/lib/usage"
+import { limitReachedResponse } from "@/lib/billing/http"
 
 const noStoreHeaders = {
     "Cache-Control": "no-store, max-age=0",
@@ -16,8 +21,8 @@ const noStoreHeaders = {
 
 export async function GET(request: NextRequest) {
     try {
-        const session = await auth()
-        if (!session?.user?.id) {
+        const scope = await resolveTenantScope(await auth())
+        if (!scope) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
@@ -30,7 +35,7 @@ export async function GET(request: NextRequest) {
                 : null
 
         const result = await listInvoices({
-            userId: session.user.id,
+            scope,
             dealId: searchParams.get("dealId"),
             status: statusFilter,
             search: searchParams.get("q") ?? searchParams.get("search"),
@@ -50,17 +55,17 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Origen no permitido" }, { status: 403 })
     }
 
-    const session = await auth()
-    if (!session?.user?.id) {
+    const scope = await resolveTenantScope(await auth())
+    if (!scope) {
         return NextResponse.json({ error: "No autorizado" }, { status: 401 })
     }
 
-    const { success } = await mutationLimiter.limit(`inv:${session.user.id}`)
+    const { success } = await mutationLimiter.limit(`inv:${scope.userId}`)
     if (!success) {
         return NextResponse.json({ error: "Demasiadas solicitudes" }, { status: 429 })
     }
 
-    const userId = session.user.id
+    const userId = scope.userId
 
     const bodyResult = await readJsonBody(request)
     if (!bodyResult.ok) return bodyResult.response
@@ -76,7 +81,7 @@ export async function POST(request: NextRequest) {
     const { dealId, quoteId, items, taxRate, dueDate, notes } = parsed.data
 
     const deal = await prisma.deal.findFirst({
-        where: { id: dealId, userId: session.user.id },
+        where: { id: dealId, ...tenantFilter(scope) },
         select: { id: true },
     })
     if (!deal) {
@@ -86,7 +91,7 @@ export async function POST(request: NextRequest) {
     let verifiedQuote: { id: string; taxRate: unknown } | null = null
     if (quoteId && quoteId !== "none") {
         verifiedQuote = await prisma.quote.findFirst({
-            where: { id: quoteId, userId: session.user.id },
+            where: { id: quoteId, ...tenantFilter(scope) },
             select: { id: true, taxRate: true },
         })
         if (!verifiedQuote) {
@@ -94,27 +99,29 @@ export async function POST(request: NextRequest) {
         }
     }
 
+    const limit = await checkResourceLimit(scope.workspaceId, "invoices")
+    if (!limit.allowed) return limitReachedResponse(limit)
+
     // Si la factura viene de una cotización, se usa el impuesto guardado en la
     // cotización en lugar del que envíe el cliente. Así no se aplica dos veces
     // el impuesto al copiar los ítems.
-    const rate = verifiedQuote ? Number(verifiedQuote.taxRate) : (taxRate ?? 16)
-    const subtotal = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)
-    const tax = subtotal * (rate / 100)
-    const total = subtotal + tax
+    const rate = verifiedQuote ? Number(verifiedQuote.taxRate) : (taxRate ?? 19)
+    const { subtotal, tax, total } = calculateTotals(items, rate)
     const processedItems = items.map((item) => ({
         ...item,
-        total: item.quantity * item.unitPrice,
+        total: calculateLineTotal(item.quantity, item.unitPrice),
     }))
 
     const maxRetries = 3
     for (let attempt = 0; attempt < maxRetries; attempt++) {
         try {
             const invoice = await prisma.$transaction(async (tx) => {
-                const invoiceNumber = await nextInvoiceNumber(tx, userId)
+                const invoiceNumber = await nextInvoiceNumber(tx, scope)
 
                 return tx.invoice.create({
                     data: {
                         userId,
+                        workspaceId: scope.workspaceId,
                         dealId: deal.id,
                         quoteId: verifiedQuote?.id ?? null,
                         invoiceNumber,

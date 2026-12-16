@@ -2,10 +2,12 @@ import "server-only"
 import { prisma } from "@/lib/prisma"
 import { markOverdueInvoices } from "@/lib/invoices/status"
 import { rangeWhere, type DateRange } from "@/lib/reports/range"
+import type { TenantScope } from "@/lib/workspaces/scope"
+import { tenantFilter } from "@/lib/workspaces/scope"
 
-export async function getRecentInteractions(userId: string, limit = 5) {
+export async function getRecentInteractions(scope: TenantScope, limit = 5) {
     const interactions = await prisma.interaction.findMany({
-        where: { userId },
+        where: tenantFilter(scope),
         orderBy: { interactionDate: "desc" },
         take: limit,
         include: {
@@ -16,10 +18,10 @@ export async function getRecentInteractions(userId: string, limit = 5) {
     return interactions
 }
 
-export async function getPendingReminders(userId: string, limit = 5) {
+export async function getPendingReminders(scope: TenantScope, limit = 5) {
     const reminders = await prisma.reminder.findMany({
         where: {
-            userId,
+            ...tenantFilter(scope),
             completed: false,
         },
         orderBy: { dueDate: "asc" },
@@ -31,11 +33,14 @@ export async function getPendingReminders(userId: string, limit = 5) {
     return reminders
 }
 
-export async function getDealsByStage(userId: string, range: DateRange = { from: null, to: null }) {
+export async function getDealsByStage(
+    scope: TenantScope,
+    range: DateRange = { from: null, to: null }
+) {
     const rangeFilter = rangeWhere(range)
     const deals = await prisma.deal.groupBy({
         by: ["stage"],
-        where: { userId, ...(rangeFilter && { createdAt: rangeFilter }) },
+        where: { ...tenantFilter(scope), ...(rangeFilter && { createdAt: rangeFilter }) },
         _count: { id: true },
         _sum: { value: true },
     })
@@ -58,7 +63,7 @@ function buildMonths(range: DateRange) {
         months.push({
             start: monthStart < start ? start : monthStart,
             end: monthEnd > end ? end : monthEnd,
-            label: cursor.toLocaleDateString("es-MX", {
+            label: cursor.toLocaleDateString("es-CL", {
                 month: "short",
                 year: "2-digit",
             }),
@@ -70,7 +75,7 @@ function buildMonths(range: DateRange) {
 }
 
 export async function getMonthlyRevenue(
-    userId: string,
+    scope: TenantScope,
     range: DateRange = { from: null, to: null }
 ) {
     const months = buildMonths(range)
@@ -79,7 +84,7 @@ export async function getMonthlyRevenue(
         months.map(async (m) => {
             const result = await prisma.deal.aggregate({
                 where: {
-                    userId,
+                    ...tenantFilter(scope),
                     stage: "CERRADO_GANADO",
                     closedAt: {
                         gte: m.start,
@@ -99,14 +104,14 @@ export async function getMonthlyRevenue(
 }
 
 export async function getDealsConversion(
-    userId: string,
+    scope: TenantScope,
     range: DateRange = { from: null, to: null }
 ) {
     const rangeFilter = rangeWhere(range)
     const deals = await prisma.deal.groupBy({
         by: ["stage"],
         where: {
-            userId,
+            ...tenantFilter(scope),
             ...(rangeFilter && { createdAt: rangeFilter }),
         },
         _count: { id: true },
@@ -130,10 +135,10 @@ export async function getDealsConversion(
 }
 
 export async function getReportSummary(
-    userId: string,
+    scope: TenantScope,
     range: DateRange = { from: null, to: null }
 ) {
-    await markOverdueInvoices(userId)
+    await markOverdueInvoices(scope)
 
     const rangeFilter = rangeWhere(range)
 
@@ -141,7 +146,7 @@ export async function getReportSummary(
         await Promise.all([
             prisma.deal.aggregate({
                 where: {
-                    userId,
+                    ...tenantFilter(scope),
                     stage: "CERRADO_GANADO",
                     ...(rangeFilter && { closedAt: rangeFilter }),
                 },
@@ -150,7 +155,7 @@ export async function getReportSummary(
             }),
             prisma.invoice.aggregate({
                 where: {
-                    userId,
+                    ...tenantFilter(scope),
                     status: { not: "CANCELADA" },
                     ...(rangeFilter && { createdAt: rangeFilter }),
                 },
@@ -159,7 +164,7 @@ export async function getReportSummary(
             }),
             prisma.invoice.aggregate({
                 where: {
-                    userId,
+                    ...tenantFilter(scope),
                     status: { in: ["PENDIENTE", "VENCIDA"] },
                     ...(rangeFilter && { createdAt: rangeFilter }),
                 },
@@ -167,7 +172,7 @@ export async function getReportSummary(
             }),
             prisma.invoice.count({
                 where: {
-                    userId,
+                    ...tenantFilter(scope),
                     status: "VENCIDA",
                     ...(rangeFilter && { createdAt: rangeFilter }),
                 },
