@@ -1,4 +1,5 @@
 import { auth } from "@/lib/auth"
+import { canStaffCallApi, isAdminPagePath } from "@/lib/navigation/menu"
 import { NextResponse } from "next/server"
 
 function buildCsp(nonce: string, requestProtocol: string): string {
@@ -21,9 +22,24 @@ function buildCsp(nonce: string, requestProtocol: string): string {
 }
 
 export default auth((req) => {
-    const userId = (req.auth?.user as { id?: string } | undefined)?.id
-    const isLoggedIn = Boolean(userId)
+    const sessionUser = req.auth?.user as { id?: string; role?: string } | undefined
+    const isLoggedIn = Boolean(sessionUser?.id)
+    const isStaff = isLoggedIn && sessionUser?.role === "STAFF"
     const { pathname } = req.nextUrl
+
+    // Las APIs del CRM solo están disponibles para usuarios o para una sesión
+    // impersonada (que opera como USER). STAFF queda limitado a backoffice y
+    // rutas técnicas, sin redirigir a HTML para no romper fetch/JSON.
+    if (pathname.startsWith("/api/")) {
+        if (isStaff && !canStaffCallApi(pathname)) {
+            return NextResponse.json(
+                { error: "El rol Staff solo puede usar el backoffice de administración." },
+                { status: 403 }
+            )
+        }
+        return NextResponse.next()
+    }
+
     const isAuthPage = pathname === "/login" || pathname === "/registro"
     // Páginas accesibles sin sesión (verificación y recuperación de cuenta).
     const isPublicPage =
@@ -31,6 +47,12 @@ export default auth((req) => {
         pathname === "/recuperar" ||
         pathname === "/restablecer" ||
         pathname === "/verificar-email"
+
+    // El staff solo tiene funciones de administración: cualquier intento de
+    // abrir el CRM o una página de cuenta vuelve al backoffice.
+    if (isStaff && !isAdminPagePath(pathname)) {
+        return NextResponse.redirect(new URL("/admin", req.url))
+    }
 
     if (!isLoggedIn && !isPublicPage) {
         return NextResponse.redirect(new URL("/login", req.url))
@@ -62,5 +84,9 @@ export default auth((req) => {
 })
 
 export const config = {
-    matcher: ["/((?!api|_next/static|_next/image|favicon.ico|login-bg.jpg).*)"],
+    // Las APIs de auth, admin, health y registro se excluyen del bloqueo de
+    // staff; el resto de /api pasa por el proxy para responder 403 a STAFF.
+    matcher: [
+        "/((?!api/(?:auth|admin|health|registro)(?:/|$)|_next/static|_next/image|favicon.ico|login-bg.jpg).*)",
+    ],
 }

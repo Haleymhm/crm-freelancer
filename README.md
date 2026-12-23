@@ -68,6 +68,7 @@ Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`Tenan
 ## 🛡️ Administración (staff)
 
 El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario normal es redirigido al dashboard sin ver la sección.
+- **Menú y alcance exclusivos de staff:** la sesión `STAFF` muestra solo el enlace **Administración** (sin selector de workspace); cualquier ruta del CRM o de cuenta (`/`, `/clientes`, `/equipo`, `/precios`, `/login`, etc.) la redirige a `/admin`. Las APIs del CRM responden `403` para `STAFF`, salvo `/api/admin/*`, `/api/auth/*`, `/api/health` y `/api/registro`. Durante una impersonación la sesión opera como `USER` y usa el menú, las páginas y las APIs del usuario objetivo.
 
 - **Promover o revocar staff:** `pnpm admin promote persona@dominio.cl` y `pnpm admin demote persona@dominio.cl`. `pnpm admin list` muestra el staff actual.
 - **Panel:** métricas de cuentas (totales, verificadas, activas en 7 días y documentos), búsqueda por email, nombre o RUT, y listado paginado.
@@ -237,7 +238,7 @@ APP_URL="http://localhost:3000"
 
 ### Unitarias e integración
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras, planes, precios por asiento, entitlements, trial, payload 402, reconocimiento de límites en cliente, fallback de billing e historial de suscripciones. La suite actual contiene **185 pruebas**.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras, planes, precios por asiento, entitlements, trial, payload 402, reconocimiento de límites en cliente, fallback de billing, historial de suscripciones y navegación por rol con bloqueo de rutas/API para staff. La suite actual contiene **189 pruebas**.
 
 ```bash
 pnpm test
@@ -247,7 +248,7 @@ Se ejecutan también en CI en cada push y pull request. La configuración está 
 
 ### E2E con Playwright
 
-La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **25 pruebas** sobre los flujos críticos:
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **26 pruebas** sobre los flujos críticos:
 
 - login válido e inválido;
 - registro con un dominio de correo desechable;
@@ -256,7 +257,7 @@ La suite E2E ejecuta la aplicación real en modo producción y usa una base de d
 - facturar desde una cotización sin duplicar el impuesto;
 - crear y enviar una factura, comprobando `sentAt`;
 - exportar deals y facturas a CSV y validar cabecera y contenido;
-- administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`;
+- administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`; menú exclusivo de staff, redirección de rutas CRM a `/admin` y bloqueo de APIs CRM con `403`;
 - workspaces: aislamiento entre workspaces en lecturas, API y detalle ajeno, y cambio de workspace desde el sidebar con datos refrescados y persistentes tras recargar.
 - equipo: invitar por correo y aceptar la invitación como segundo usuario, workspace compartido con `WORKSPACES=true`, `MEMBER` bloqueado en la API (403), revocación de invitación, cambio de rol auditado y transferencia de propiedad con un único propietario;
 - planes y cuotas: dashboard con uso y aviso al 100%, `402 LIMIT_REACHED` en API directa, aviso con CTA en la exportación de reportes, precio por asiento de Agency y asignación manual de Pro desde el backoffice con evento en el historial.

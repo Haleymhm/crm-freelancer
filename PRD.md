@@ -130,13 +130,13 @@ Las entidades de negocio pertenecen a un `Workspace` (tenant activo) y conservan
 - Protección CSRF por origen, CSP con nonce por petición y cabeceras de seguridad.
 - Cookies `HttpOnly`, `SameSite=Lax` y `Secure`/prefijo `__Host-` en producción.
 - `Cache-Control: no-store` en respuestas autenticadas.
-- Pruebas unitarias con Vitest (185 pruebas) y E2E con Playwright (25 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
+- Pruebas unitarias con Vitest (189 pruebas) y E2E con Playwright (26 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
 - La suite E2E usa una base de datos aislada (`E2E_DATABASE_URL` obligatoria), SMTP simulado solo con `E2E=true` + `EMAIL_TRANSPORT=mock`, guarda captura/vídeo/trace en fallo y corre en un job de CI separado con PostgreSQL 16. Incluye límites 402 en API, aviso de exportación en UI y asignación manual de plan con historial.
 - Healthcheck `/api/health` y logs estructurados en JSON.
 
 ## 6. Limitaciones y siguientes pasos
 
-- El tenant de datos es el workspace activo, con roles `OWNER`, `ADMIN` y `MEMBER` en `memberships`, matriz de permisos, invitaciones y auditoría de equipo desde la Fase 7.3. La colaboración real entre miembros necesita `WORKSPACES=true`; con el flag apagado las lecturas siguen separadas por `userId`. Existe además un rol global `STAFF` para el backoffice de administración, sin permisos sobre los datos de cada cuenta.
+- El tenant de datos es el workspace activo, con roles `OWNER`, `ADMIN` y `MEMBER` en `memberships`, matriz de permisos, invitaciones y auditoría de equipo desde la Fase 7.3. La colaboración real entre miembros necesita `WORKSPACES=true`; con el flag apagado las lecturas siguen separadas por `userId`. Existe además un rol global `STAFF` para el backoffice de administración: su menú muestra solo `/admin`, las rutas del CRM lo redirigen a `/admin` y las APIs del CRM responden `403` salvo durante una impersonación, que opera como el usuario objetivo.
 - El rate limiting distribuido requiere configurar Redis/Upstash; sin ello usa memoria del proceso.
 - Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la Fase 4), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
 - No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago: la asignación de planes es manual (backoffice/CLI) hasta la Fase 4 del roadmap (Stripe y DTE).

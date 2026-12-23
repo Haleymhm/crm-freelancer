@@ -160,6 +160,10 @@ Notas:
   finalizar o expirar.
 - Durante una impersonación el workspace activo es el del usuario objetivo y el
   selector de workspace queda bloqueado; al salir se restaura el del staff.
+- El menú de una sesión `STAFF` solo muestra **Administración**; cualquier ruta
+  del CRM (`/`, `/clientes`, `/equipo`, `/precios`...) la redirige a `/admin`
+  y las APIs del CRM responden `403`. Para reproducir o atender un flujo del CRM
+  usa la impersonación; al terminar vuelve automáticamente a la vista de staff.
 - La composición de un workspace (invitaciones, cambios de rol, expulsiones y
   transferencia de propiedad) se audita en `workspace_audit_logs`; no debe
   confundirse con `admin_audit_logs`, que registra acciones del staff. Un
