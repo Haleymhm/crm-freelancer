@@ -27,6 +27,9 @@ import { grossPriceFromNet, netPriceFromInput } from "@/lib/products/pricing"
 import { roundMoney } from "@/lib/money"
 import { formatCurrency } from "@/lib/utils"
 import type { ProductDTO } from "@/types/crm"
+import { LimitReachedAlert } from "@/components/billing/limit-reached-alert"
+import { parseLimitReached } from "@/lib/billing/limit-reached"
+import type { LimitReachedPayload } from "@/lib/billing/entitlements"
 
 interface ProductFormProps {
     open: boolean
@@ -38,6 +41,7 @@ interface ProductFormProps {
 export function ProductForm({ open, onOpenChange, product, onSuccess }: ProductFormProps) {
     const [loading, setLoading] = useState(false)
     const [submitError, setSubmitError] = useState<string | null>(null)
+    const [limitReached, setLimitReached] = useState<LimitReachedPayload | null>(null)
     const [codeSuggestion, setCodeSuggestion] = useState<string | null>(null)
 
     const {
@@ -129,6 +133,7 @@ export function ProductForm({ open, onOpenChange, product, onSuccess }: ProductF
     const onSubmit = async (data: ProductFormData) => {
         setLoading(true)
         setSubmitError(null)
+        setLimitReached(null)
 
         try {
             const url = product ? `/api/productos/${product.id}` : "/api/productos"
@@ -144,7 +149,12 @@ export function ProductForm({ open, onOpenChange, product, onSuccess }: ProductF
                 onOpenChange(false)
             } else {
                 const error = await response.json().catch(() => null)
-                setSubmitError(error?.error || "No se pudo guardar el producto")
+                const limit = parseLimitReached(error)
+                if (limit) {
+                    setLimitReached(limit)
+                } else {
+                    setSubmitError(error?.error || "No se pudo guardar el producto")
+                }
             }
         } catch (error) {
             console.error("Error saving product:", error)
@@ -300,6 +310,9 @@ export function ProductForm({ open, onOpenChange, product, onSuccess }: ProductF
                             </p>
                         </div>
 
+                        {limitReached ? (
+                            <LimitReachedAlert payload={limitReached} />
+                        ) : null}
                         {submitError && (
                             <p role="alert" className="text-sm text-red-600">
                                 {submitError}

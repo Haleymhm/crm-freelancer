@@ -18,6 +18,51 @@ test.describe("Administración", () => {
         await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible()
     })
 
+    test("el staff solo usa funciones de administración y no accede al CRM", async ({
+        page,
+    }) => {
+        await loginAsStaff(page)
+
+        const nav = page.getByRole("navigation", { name: "Navegación principal" })
+        await expect(
+            nav.getByRole("link", { name: "Administración", exact: true })
+        ).toBeVisible()
+        for (const label of [
+            "Dashboard",
+            "Clientes",
+            "Productos",
+            "Seguimiento",
+            "Cotizaciones",
+            "Facturas",
+            "Correos",
+            "Reportes",
+            "Precios",
+            "Equipo",
+        ]) {
+            await expect(
+                nav.getByRole("link", { name: label, exact: true })
+            ).toHaveCount(0)
+        }
+        await expect(page.getByLabel("Workspace activo")).toHaveCount(0)
+
+        for (const path of ["/", "/clientes", "/equipo", "/precios", "/login"]) {
+            await page.goto(path)
+            await expect(page).toHaveURL(/\/admin$/)
+            await expect(
+                page.getByRole("heading", { name: "Administración", exact: true })
+            ).toBeVisible()
+        }
+
+        const apiResult = await page.evaluate(async () => {
+            const response = await fetch("/api/clientes")
+            return { status: response.status, body: await response.json() }
+        })
+        expect(apiResult.status).toBe(403)
+        expect(apiResult.body).toMatchObject({
+            error: "El rol Staff solo puede usar el backoffice de administración.",
+        })
+    })
+
     test("el staff consulta usuarios y queda auditado", async ({ page }) => {
         await loginAsStaff(page)
 
@@ -156,6 +201,25 @@ test.describe("Administración", () => {
         await expect(banner).toContainText(E2E_TEST_USER.name)
         await expect(banner).toContainText("Revisión de soporte E2E")
         await expect(banner).toContainText("Expira en")
+
+        // Durante la impersonación la sesión opera como el usuario objetivo:
+        // ve su menú CRM, puede abrir Clientes y usar la API.
+        const impersonatedNav = page.getByRole("navigation", {
+            name: "Navegación principal",
+        })
+        await expect(
+            impersonatedNav.getByRole("link", { name: "Dashboard", exact: true })
+        ).toBeVisible()
+        await expect(
+            impersonatedNav.getByRole("link", { name: "Administración", exact: true })
+        ).toHaveCount(0)
+        await impersonatedNav.getByRole("link", { name: "Clientes", exact: true }).click()
+        await expect(page).toHaveURL(/\/clientes$/)
+        const impersonatedApiStatus = await page.evaluate(async () => {
+            const response = await fetch("/api/clientes")
+            return response.status
+        })
+        expect(impersonatedApiStatus).toBe(200)
 
         await page.goto("/admin")
         await expect(page).toHaveURL(/\/$/)

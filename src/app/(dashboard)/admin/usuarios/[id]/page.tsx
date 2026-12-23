@@ -21,9 +21,23 @@ import { requireStaff } from "@/lib/admin/access"
 import { ADMIN_AUDIT_ACTIONS, recordAdminAudit } from "@/lib/admin/audit"
 import { adminAuditActionLabel } from "@/lib/admin/audit-labels"
 import { getAdminUserDetail, listUserAudit, listUserNotes } from "@/lib/admin/users"
-import { getAdminUserPlan } from "@/lib/billing/subscription"
+import {
+    getAdminUserPlan,
+    listSubscriptionEvents,
+} from "@/lib/billing/subscription"
 import { getPlanDefinition } from "@/lib/billing/plans"
-import { formatDateTime } from "@/lib/utils"
+import { formatCurrency, formatDateTime } from "@/lib/utils"
+
+const SUBSCRIPTION_EVENT_LABELS: Record<string, string> = {
+    TRIAL_STARTED: "Trial iniciado",
+    PLAN_ASSIGNED: "Plan asignado",
+    SUBSCRIPTION_MIGRATED: "Suscripción migrada",
+    SEATS_CHANGED: "Cambio de asientos",
+}
+
+function subscriptionEventLabel(kind: string): string {
+    return SUBSCRIPTION_EVENT_LABELS[kind] ?? kind
+}
 
 export const dynamic = "force-dynamic"
 
@@ -57,6 +71,9 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
         listUserNotes(user.id),
         getAdminUserPlan(user.id),
     ])
+    const subscriptionEvents = plan
+        ? await listSubscriptionEvents(plan.workspaceId, 6)
+        : []
 
     const impersonationBlockedReason =
         user.id === staff.userId
@@ -175,8 +192,54 @@ export default async function AdminUserPage({ params }: AdminUserPageProps) {
                                             : "Sin trial"}
                                     </dd>
                                 </div>
+                                <div>
+                                    <dt className="text-muted-foreground">Asientos</dt>
+                                    <dd className="font-medium">
+                                        {plan.seats}
+                                        {plan.billingUnit === "seat"
+                                            ? ` · ${formatCurrency(plan.monthlyPriceClp)} / mes`
+                                            : ""}
+                                    </dd>
+                                </div>
+                                <div className="sm:col-span-2 lg:col-span-1">
+                                    <dt className="text-muted-foreground">
+                                        Precio de lista
+                                    </dt>
+                                    <dd className="font-medium">
+                                        {formatCurrency(plan.monthlyPriceClp)} / mes
+                                        {plan.billingUnit === "seat" ? " (por asiento)" : ""}
+                                    </dd>
+                                </div>
                             </dl>
                             <AdminUserPlanForm userId={user.id} plan={plan.plan} />
+                            {subscriptionEvents.length > 0 ? (
+                                <div className="space-y-2 border-t pt-4">
+                                    <p className="text-sm font-medium">
+                                        Historial de suscripción
+                                    </p>
+                                    <ul className="space-y-1 text-xs text-muted-foreground">
+                                        {subscriptionEvents.map((event) => (
+                                            <li key={event.id}>
+                                                {formatDateTime(event.createdAt)} ·{" "}
+                                                <span className="text-foreground">
+                                                    {subscriptionEventLabel(event.kind)}
+                                                </span>
+                                                {event.newPlan
+                                                    ? ` · ${event.previousPlan ? `${event.previousPlan} → ` : ""}${event.newPlan}`
+                                                    : ""}
+                                                {event.newStatus
+                                                    ? ` [${event.newStatus}]`
+                                                    : ""}
+                                                {event.newSeats !== null
+                                                    ? ` · ${event.previousSeats ?? 0} → ${event.newSeats} asiento(s)`
+                                                    : ""}
+                                                {" · "}
+                                                {event.actorEmail}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            ) : null}
                         </>
                     ) : (
                         <p className="text-sm text-muted-foreground">

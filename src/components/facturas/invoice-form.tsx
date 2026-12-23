@@ -23,6 +23,9 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { useToast } from "@/components/ui/toast"
+import { LimitReachedAlert } from "@/components/billing/limit-reached-alert"
+import { parseLimitReached } from "@/lib/billing/limit-reached"
+import type { LimitReachedPayload } from "@/lib/billing/entitlements"
 import { createInvoiceSchema, CreateInvoiceData } from "@/lib/validations/invoice"
 import { formatCurrency } from "@/lib/utils"
 import { calculateLineTotal, roundMoney } from "@/lib/money"
@@ -71,6 +74,7 @@ function InvoiceFormBody({
 }) {
     const [loading, setLoading] = useState(false)
     const [submitError, setSubmitError] = useState<string | null>(null)
+    const [limitReached, setLimitReached] = useState<LimitReachedPayload | null>(null)
     const [fetchedDeals, setFetchedDeals] = useState<DealOption[]>([])
     const [quotes, setQuotes] = useState<Quote[]>([])
     const { toast } = useToast()
@@ -180,6 +184,7 @@ function InvoiceFormBody({
     const onSubmit = async (data: CreateInvoiceData) => {
         setLoading(true)
         setSubmitError(null)
+        setLimitReached(null)
         try {
             const normalizedItems = data.items.map((item) => ({
                 ...item,
@@ -205,7 +210,12 @@ function InvoiceFormBody({
                 onClose()
             } else {
                 const err = await response.json().catch(() => null)
-                setSubmitError(err?.error || "No se pudo crear la factura")
+                const limit = parseLimitReached(err)
+                if (limit) {
+                    setLimitReached(limit)
+                } else {
+                    setSubmitError(err?.error || "No se pudo crear la factura")
+                }
             }
         } catch (error) {
             console.error("Error creating invoice:", error)
@@ -398,6 +408,9 @@ function InvoiceFormBody({
                     />
                 </div>
 
+                {limitReached ? (
+                    <LimitReachedAlert payload={limitReached} />
+                ) : null}
                 {submitError && (
                     <p role="alert" className="text-sm text-red-600">
                         {submitError}

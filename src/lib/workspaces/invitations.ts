@@ -36,7 +36,10 @@ import {
     evaluateResourceLimit,
     type LimitEvaluation,
 } from "@/lib/billing/entitlements"
-import { resolveWorkspaceSubscription } from "@/lib/billing/subscription"
+import {
+    recordSeatChange,
+    resolveWorkspaceSubscription,
+} from "@/lib/billing/subscription"
 import { checkResourceLimit } from "@/lib/usage"
 
 export interface WorkspaceServiceFailure {
@@ -476,11 +479,15 @@ export async function acceptInvitation({
             select: { id: true },
         })
 
+        const previousSeats = await tx.membership.count({
+            where: { workspaceId: invitation.workspaceId },
+        })
         if (!existingMembership) {
-            const used = await tx.membership.count({
-                where: { workspaceId: invitation.workspaceId },
-            })
-            const evaluation = evaluateResourceLimit(effectivePlan, "members", used)
+            const evaluation = evaluateResourceLimit(
+                effectivePlan,
+                "members",
+                previousSeats
+            )
             if (!evaluation.allowed) {
                 return { kind: "LIMIT_REACHED" as const, evaluation }
             }
@@ -512,6 +519,20 @@ export async function acceptInvitation({
                 role: invitation.role,
             },
         })
+
+        if (!existingMembership) {
+            await recordSeatChange(tx, {
+                workspaceId: invitation.workspaceId,
+                previousSeats,
+                newSeats: previousSeats + 1,
+                actorId: userId,
+                actorEmail: userEmail,
+                metadata: {
+                    reason: "invitation_accepted",
+                    role: invitation.role,
+                },
+            })
+        }
 
         return {
             kind: "ACCEPTED" as const,
@@ -649,7 +670,23 @@ export async function removeMember({
         return fail("FORBIDDEN", "No puedes expulsar a este miembro.", 403)
     }
 
-    await prisma.membership.delete({ where: { id: membership.id } })
+    await prisma.$transaction(async (tx) => {
+        const previousSeats = await tx.membership.count({
+            where: { workspaceId: actor.workspaceId },
+        })
+        await tx.membership.delete({ where: { id: membership.id } })
+        await recordSeatChange(tx, {
+            workspaceId: actor.workspaceId,
+            previousSeats,
+            newSeats: Math.max(0, previousSeats - 1),
+            actorId: actor.userId,
+            actorEmail: actor.email,
+            metadata: {
+                reason: "member_removed",
+                targetEmail: membership.user.email,
+            },
+        })
+    })
 
     await recordWorkspaceAudit({
         workspaceId: actor.workspaceId,

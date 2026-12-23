@@ -26,19 +26,24 @@ import { signOut } from "next-auth/react"
 import { Button } from "@/components/ui/button"
 import { UserBadge } from "@/components/user-badge"
 import { switchWorkspaceAction } from "@/lib/workspaces/actions"
+import {
+    getMenuItemsForRole,
+    type NavigationIcon,
+} from "@/lib/navigation/menu"
 
-const menuItems = [
-    { href: "/", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/clientes", label: "Clientes", icon: Users },
-    { href: "/productos", label: "Productos", icon: Package },
-    { href: "/pipeline", label: "Seguimiento", icon: Kanban },
-    { href: "/cotizaciones", label: "Cotizaciones", icon: FileText },
-    { href: "/facturas", label: "Facturas", icon: Receipt },
-    { href: "/correos", label: "Correos", icon: Mail },
-    { href: "/reportes", label: "Reportes", icon: BarChart3 },
-    { href: "/precios", label: "Precios", icon: CreditCard },
-    { href: "/equipo", label: "Equipo", icon: UsersRound },
-]
+const menuIcons: Record<NavigationIcon, typeof LayoutDashboard> = {
+    dashboard: LayoutDashboard,
+    clients: Users,
+    products: Package,
+    pipeline: Kanban,
+    quotes: FileText,
+    invoices: Receipt,
+    emails: Mail,
+    reports: BarChart3,
+    pricing: CreditCard,
+    team: UsersRound,
+    admin: ShieldCheck,
+}
 
 function isRouteActive(pathname: string, href: string): boolean {
     if (href === "/") return pathname === "/"
@@ -51,7 +56,6 @@ export interface WorkspaceOption {
 }
 
 interface SidebarProps {
-    isStaff?: boolean
     userName?: string | null
     userEmail?: string | null
     role?: "USER" | "STAFF"
@@ -127,7 +131,6 @@ function WorkspaceSwitcher({
 }
 
 export function Sidebar({
-    isStaff = false,
     userName,
     userEmail,
     role = "USER",
@@ -139,9 +142,9 @@ export function Sidebar({
     const [collapsed, setCollapsed] = useState(false)
     const [mobileOpen, setMobileOpen] = useState(false)
 
-    const items = isStaff
-        ? [...menuItems, { href: "/admin", label: "Administración", icon: ShieldCheck }]
-        : menuItems
+    const isStaff = role === "STAFF"
+    const brandHref = isStaff ? "/admin" : "/"
+    const items = getMenuItemsForRole(role)
 
     // Cerrar el drawer móvil al pulsar Escape o navegar por historial
     useEffect(() => {
@@ -174,7 +177,7 @@ export function Sidebar({
                     >
                         <Menu className="h-5 w-5" />
                     </Button>
-                    <Link href="/" className="text-lg font-bold text-primary">
+                    <Link href={brandHref} className="text-lg font-bold text-primary">
                         CRM Freelancer
                     </Link>
                 </div>
@@ -213,17 +216,19 @@ export function Sidebar({
                                 <X className="h-5 w-5" />
                             </Button>
                         </div>
-                        <div className="border-b">
-                            <WorkspaceSwitcher
-                                workspaces={workspaces}
-                                activeWorkspaceId={activeWorkspaceId}
-                                locked={workspaceLocked}
-                                compact
-                            />
-                        </div>
+                        {!isStaff ? (
+                            <div className="border-b">
+                                <WorkspaceSwitcher
+                                    workspaces={workspaces}
+                                    activeWorkspaceId={activeWorkspaceId}
+                                    locked={workspaceLocked}
+                                    compact
+                                />
+                            </div>
+                        ) : null}
                         <nav aria-label="Navegación principal" className="flex-1 space-y-1 p-3">
                             {items.map((item) => {
-                                const Icon = item.icon
+                                const Icon = menuIcons[item.icon]
                                 const isActive = isRouteActive(pathname, item.href)
                                 return (
                                     <Link
@@ -274,7 +279,7 @@ export function Sidebar({
                     )}
                 >
                     {!collapsed && (
-                        <Link href="/" className="truncate text-lg font-bold text-primary">
+                        <Link href={brandHref} className="truncate text-lg font-bold text-primary">
                             CRM Freelancer
                         </Link>
                     )}
@@ -295,7 +300,7 @@ export function Sidebar({
                     </Button>
                 </div>
 
-                {!collapsed ? (
+                {!collapsed && !isStaff ? (
                     <WorkspaceSwitcher
                         workspaces={workspaces}
                         activeWorkspaceId={activeWorkspaceId}
@@ -305,7 +310,7 @@ export function Sidebar({
 
                 <nav aria-label="Navegación principal" className="flex-1 space-y-1 p-2.5">
                     {items.map((item) => {
-                        const Icon = item.icon
+                        const Icon = menuIcons[item.icon]
                         const isActive = isRouteActive(pathname, item.href)
                         return (
                             <Link

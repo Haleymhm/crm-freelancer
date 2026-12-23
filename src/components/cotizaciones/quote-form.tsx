@@ -24,6 +24,9 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { useToast } from "@/components/ui/toast"
+import { LimitReachedAlert } from "@/components/billing/limit-reached-alert"
+import { parseLimitReached } from "@/lib/billing/limit-reached"
+import type { LimitReachedPayload } from "@/lib/billing/entitlements"
 import { createQuoteSchema, type CreateQuoteData } from "@/lib/validations/quote"
 import { formatCurrency } from "@/lib/utils"
 import { calculateLineTotal, roundMoney } from "@/lib/money"
@@ -74,6 +77,7 @@ function QuoteFormBody({
 }) {
     const [loading, setLoading] = useState(false)
     const [submitError, setSubmitError] = useState<string | null>(null)
+    const [limitReached, setLimitReached] = useState<LimitReachedPayload | null>(null)
     const [fetchedDeals, setFetchedDeals] = useState<DealOption[]>([])
     const [products, setProducts] = useState<ProductOption[]>([])
     const [productsLoading, setProductsLoading] = useState(true)
@@ -272,6 +276,7 @@ function QuoteFormBody({
     const onSubmit = async (data: CreateQuoteData) => {
         setLoading(true)
         setSubmitError(null)
+        setLimitReached(null)
         try {
             const normalizedItems = data.items.map((item) => ({
                 ...item,
@@ -294,7 +299,12 @@ function QuoteFormBody({
                 onClose()
             } else {
                 const error = await response.json().catch(() => null)
-                setSubmitError(error?.error || "No se pudo crear la cotización")
+                const limit = parseLimitReached(error)
+                if (limit) {
+                    setLimitReached(limit)
+                } else {
+                    setSubmitError(error?.error || "No se pudo crear la cotización")
+                }
             }
         } catch (error) {
             console.error("Error creating quote:", error)
@@ -543,6 +553,9 @@ function QuoteFormBody({
                         />
                     </div>
 
+                    {limitReached ? (
+                        <LimitReachedAlert payload={limitReached} />
+                    ) : null}
                     {submitError && (
                         <p role="alert" className="text-sm text-red-600">
                             {submitError}

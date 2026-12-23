@@ -24,8 +24,9 @@ import {
     getPlanLimit,
 } from "@/lib/billing/entitlements"
 import {
-    PLAN_DEFINITIONS,
+    PLANS,
     PLAN_LIST,
+    calculatePlanMonthlyPrice,
     formatLimitValue,
 } from "@/lib/billing/plans"
 import { getTenantScope } from "@/lib/workspaces/context"
@@ -41,7 +42,7 @@ export default async function PreciosPage() {
     const overview = await getBillingOverview(scope.workspaceId)
     if (!overview) redirect("/")
 
-    const currentPlan = PLAN_DEFINITIONS[overview.effectivePlan]
+    const currentIndex = PLANS.indexOf(overview.effectivePlan)
 
     return (
         <div className="space-y-6">
@@ -58,8 +59,13 @@ export default async function PreciosPage() {
             <div className="grid gap-4 lg:grid-cols-3">
                 {PLAN_LIST.map((plan) => {
                     const isCurrent = plan.id === overview.effectivePlan
-                    const isUpgrade = plan.priceClp > currentPlan.priceClp
-                    const isLower = plan.priceClp < currentPlan.priceClp
+                    const planIndex = PLANS.indexOf(plan.id)
+                    const isUpgrade = planIndex > currentIndex
+                    const isLower = planIndex < currentIndex
+                    const planMonthly = calculatePlanMonthlyPrice(
+                        plan.id,
+                        overview.seats
+                    )
 
                     return (
                         <Card
@@ -90,7 +96,11 @@ export default async function PreciosPage() {
                                     <p className="text-3xl font-bold">
                                         {formatCurrency(plan.priceClp)}
                                         <span className="text-sm font-normal text-muted-foreground">
-                                            {plan.priceClp > 0 ? " / mes" : ""}
+                                            {plan.billingUnit === "seat"
+                                                ? " / asiento / mes"
+                                                : plan.priceClp > 0
+                                                  ? " / mes"
+                                                  : ""}
                                         </span>
                                     </p>
                                     <p className="mt-1 text-xs text-muted-foreground">
@@ -98,6 +108,13 @@ export default async function PreciosPage() {
                                             ? "+ IVA 19%"
                                             : "Sin costo, para siempre"}
                                     </p>
+                                    {plan.billingUnit === "seat" ? (
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            Con {overview.seats} asiento
+                                            {overview.seats === 1 ? "" : "s"}:{" "}
+                                            {formatCurrency(planMonthly)} / mes
+                                        </p>
+                                    ) : null}
                                 </div>
                             </CardHeader>
                             <CardContent className="space-y-4">
@@ -124,6 +141,7 @@ export default async function PreciosPage() {
                                     <UpgradeDialog
                                         currentPlan={overview.effectivePlan}
                                         targetPlan={plan.id}
+                                        seats={overview.seats}
                                         triggerLabel={`Elegir ${plan.name}`}
                                         triggerClassName="w-full"
                                     />

@@ -1,7 +1,7 @@
 # Roadmap SaaS — CRM Freelancer
 
-> **Estado:** propuesta para revisión
-> **Última actualización:** 16 de diciembre de 2026
+> **Estado:** en implementación — Fases 3, 6 y 7 completadas (23-dic-2026)
+> **Última actualización:** 23 de diciembre de 2026
 > **Estrategia:** llegar a ingresos recurrentes con un MVP mono-usuario y añadir equipos/workspaces después.
 > **Documentos relacionados:** [`PRD.md`](PRD.md), [`REVISION.md`](REVISION.md), [`README.md`](README.md)
 
@@ -104,14 +104,14 @@ PostgreSQL en Neon
 |---|---|---|---|
 | **Free** | $0 | 1 usuario, 5 clientes, 3 cotizaciones/mes, 1 factura/mes, 20 correos/mes | Prueba y freelancers ocasionales |
 | **Pro** | $9.900/mes | 1 usuario, clientes ilimitados, 100 cotizaciones/mes, 50 facturas/mes, 500 correos/mes | Freelancer activo |
-| **Agency** | $24.900/mes | Hasta 5 usuarios, documentos ilimitados, 2.000 correos/mes, soporte prioritario | Agencias pequeñas |
+| **Agency** | $4.900/asiento/mes | Hasta 5 asientos (tope $24.500/mes), documentos ilimitados, 2.000 correos/mes, soporte prioritario | Agencias pequeñas |
 
 Reglas comerciales:
 
 - **Trial de 14 días sin tarjeta** con límites de Pro; al terminar cae a Free.
 - **Grandfathering:** los primeros usuarios se mantienen en Pro sin cobro durante 3–6 meses.
 - **Avisos al 80% y 100%** de cada cuota, con CTA de upgrade.
-- **Sin cobro por asiento** hasta la fase 7; después, Agency pasa a precio por asiento.
+- **Cobro por asiento:** Agency cuesta $4.900 por asiento/mes con un mínimo de 1 asiento y un máximo de 5 (un workspace equipo paga según sus miembros activos). Pro y Free son de precio plano.
 - **Impuestos:** precios en CLP; el IVA (19%) se muestra y se factura según la normativa chilena.
 - **Facturación electrónica:** Stripe cobra, pero la emisión de DTE (boleta/factura) se resuelve con un proveedor tipo OpenFactura/LibreDTE o con proceso manual asistido.
 
@@ -195,7 +195,7 @@ Reglas comerciales:
 
 ### Fase 3 — Planes, cuotas y entitlements
 
-**Estado:** en curso (16-dic-2026).
+**Estado:** completada (23-dic-2026).
 
 **Duración:** 1,5 semanas
 **Valor:** el producto se puede empaquetar y vender manualmente; los costos quedan acotados y aparece el primer camino de upgrade.
@@ -217,7 +217,7 @@ Reglas comerciales:
 2. **3.2 — Enforcement y asignación manual:** `usage.ts` con conteo por workspace y ventana mensual; límites en clientes, cotizaciones, facturas, productos, correos, exportaciones y miembros; respuesta `402 LIMIT_REACHED` uniforme con `limit`, `used`, `plan` y CTA; asignación manual por backoffice (`CAMBIAR_PLAN`) y script `pnpm plan`.
 3. **3.3 — UI y cierre:** página `/precios`, indicador de uso en el dashboard con avisos al 80% y 100%, modal de upgrade, pruebas unitarias y E2E de límite alcanzado y upgrade manual; documentación cerrada.
 
-**Decisiones de diseño (en curso)**
+**Decisiones de diseño (cerradas)**
 
 - La `Subscription` se adjunta al `Workspace` desde ya, aunque la Fase 7.4 la describía inicialmente sobre `User`: los datos y el equipo ya son del workspace (7.2/7.3) y así la cuota es compartida por el tenant sin una migración extra. La 7.4 solo tendrá que conectar Stripe y ajustar asientos.
 - Cada workspace tiene exactamente una suscripción. Los workspaces existentes al aplicar la migración quedan grandfathered en `PRO` activo; los nuevos arrancan con una prueba de 14 días de `PRO` (`TRIALING`) y al caducar resuelven como `FREE` sin borrar datos. Los límites siempre bloquean escrituras nuevas, nunca lecturas.
@@ -225,6 +225,15 @@ Reglas comerciales:
 - Las cuotas mensuales usan el mes calendario UTC y se cuentan por `workspaceId`, incluso con `WORKSPACES` apagado, porque el plan es del tenant. La cuota diaria antiabuso de 50 correos/24 h sigue existiendo como techo de seguridad independiente del plan.
 - La respuesta de límite es siempre `402` con `code: "LIMIT_REACHED"`, `resource`, `plan`, `limit`, `used` y `cta: { label, href: "/precios" }`. El límite de miembros se aplica al invitar y al aceptar una invitación.
 - La asignación manual cambia el plan a `ACTIVE`, limpia trial y grandfathering y queda auditada en `admin_audit_logs` como `PLAN_CHANGED`. El trial se muestra con días restantes en la UI.
+
+**Resultados y verificación**
+
+- `plans.ts` define `FREE`, `PRO` y `AGENCY` con límites y precios CLP; `entitlements.ts` concentra trial de 14 días (`PRO` `TRIALING`), resolución del plan efectivo, cuotas y payload `402 LIMIT_REACHED`; `usage.ts` cuenta consumo mensual UTC por workspace y registra `UsageEvent`.
+- Migración `20261216150000_fase3_planes_cuotas` aplicada en desarrollo y `crm_e2e`: crea `subscriptions`, `usage_events` y `email_sends`, y deja Pro grandfathered a los workspaces existentes. La migración `20261223120000_fase7_billing_workspace` (Fase 7.4) añade `subscription_events`, la fotografía de suscripciones existentes y el fallback de workspaces sin suscripción.
+- Límites aplicados en servidor en clientes, cotizaciones, facturas, productos, correos, exportaciones y miembros (al invitar y al aceptar), con respuesta uniforme `402` (`code`, `resource`, `plan`, `limit`, `used`, `cta`). La cuota diaria antiabuso de 50 correos/24 h sigue como techo independiente.
+- Asignación manual: `CAMBIAR_PLAN` en el backoffice (auditado en `admin_audit_logs`) y script `pnpm plan list|show|set|history <email>`. Ambos registran el cambio en `subscription_events` en la misma transacción.
+- UI: página `/precios` con comparativa y CTA, `BillingUsageCard` en el dashboard con avisos al 80% y 100%, `UpgradeDialog` y detalle de plan con historial en el backoffice. Los formularios y la exportación de reportes reconocen `402 LIMIT_REACHED` con un aviso y enlace a `/precios` en vez de mostrar el error crudo.
+- Pruebas: unitarias de planes, precios por asiento, entitlements, payload 402, reconocimiento en cliente y asignación por workspace; E2E de límite alcanzado en API, aviso en dashboard/exportación y asignación manual de Pro. Verificado con 185/185 Vitest, 25/25 E2E en `crm_e2e`, `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`.
 
 #### Criterios de aceptación
 
@@ -456,10 +465,21 @@ Objetivo: que un workspace deje de ser personal y pueda compartirse con un equip
 
 #### 7.4 Billing por workspace (0,5 semana)
 
+**Estado:** completada (23-dic-2026).
+
 1. Mover la suscripción de `User` a `Workspace`.
 2. Migrar suscripciones existentes conservando historial.
 3. Precio por asiento para Agency.
 4. Fallback temporal para cuentas sin workspace.
+
+**Resultados y verificación**
+
+- La `Subscription` ya vive en `Workspace` desde la Fase 3 (una por workspace, la cuota es compartida por el tenant). La 7.4 la consolida sin esquema de suscripción por usuario.
+- Migración `20261223120000_fase7_billing_workspace`: crea `subscription_events` (historial inmutable de plan, estado, asientos, actor y metadatos), deja una fotografía `SUBSCRIPTION_MIGRATED` de cada suscripción existente y cubre con Pro grandfathered los workspaces que hubieran quedado sin suscripción. Aplicada en desarrollo y `crm_e2e`.
+- `SubscriptionEvent` registra `TRIAL_STARTED`, `PLAN_ASSIGNED`, `SUBSCRIPTION_MIGRATED` y `SEATS_CHANGED`. La asignación manual (backoffice y `pnpm plan set`) escribe el cambio de suscripción y el evento en la misma transacción; `pnpm plan history <email>` y el detalle de admin muestran el historial.
+- Precio por asiento en `src/lib/billing/plans.ts`: Agency cuesta $4.900 por asiento/mes, con mínimo de 1 asiento y máximo 5 miembros; `calculatePlanMonthlyPrice` calcula el total y el DTO de facturación expone asientos, unidad y precio mensual. La UI de `/precios`, el indicador del dashboard, el modal de upgrade y el backoffice muestran el desglose. Los cambios de asientos al aceptar invitaciones o expulsar miembros quedan en `subscription_events`.
+- Fallback temporal para cuentas sin workspace: `resolveUserBillingContext` detecta la ausencia de membership y aprovisiona el workspace personal (con trial Pro de 14 días) antes de resolver el plan; `resolveTenantScope`, el detalle de admin y `pnpm plan set` reutilizan ese mismo camino. `pnpm workspace backfill` sigue disponible para reparaciones masivas.
+- Pruebas: 7 unitarias nuevas (185 totales) de precio por asiento, precio plano, fallback, registro de eventos y reconocimiento cliente del 402; E2E de `planes.spec.ts` ajustado al precio por asiento, al historial de suscripción y al aviso de exportación. Verificado 185/185 Vitest, 25/25 E2E en `crm_e2e`, `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`.
 
 #### Criterios de aceptación
 

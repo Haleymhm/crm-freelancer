@@ -1,4 +1,4 @@
-import type { Plan, SubscriptionStatus } from "@/lib/billing/plans"
+import type { BillingUnit, Plan, SubscriptionStatus } from "@/lib/billing/plans"
 import type {
     UsageLevel,
     UsagePeriod,
@@ -27,6 +27,11 @@ export interface BillingOverviewDTO {
     trialEndsAt: string | null
     trialDaysLeft: number
     grandfathered: boolean
+    /** Asientos ocupados (miembros del workspace) para calcular el precio. */
+    seats: number
+    billingUnit: BillingUnit
+    /** Precio mensual de lista en CLP sin IVA (por asiento en Agency). */
+    monthlyPriceClp: number
     periodStart: string
     periodEnd: string
     usage: BillingUsageItemDTO[]
@@ -41,4 +46,7 @@ export interface AdminUserPlanDTO {
     status: SubscriptionStatus
     trialEndsAt: string | null
     grandfathered: boolean
+    seats: number
+    billingUnit: BillingUnit
+    monthlyPriceClp: number
 }

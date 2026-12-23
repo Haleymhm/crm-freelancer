@@ -16,6 +16,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
 - **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
 - **Equipo, roles e invitaciones (`/equipo`) — Fase 7.3 completada:** miembros del workspace con roles `OWNER`, `ADMIN` y `MEMBER`, invitación por correo con token de un solo uso y caducidad de 7 días, reenvío/revocación, cambio de rol, expulsión, transferencia de propiedad y auditoría de la actividad del equipo.
+- **Planes, cuotas y billing por workspace (`/precios`) — Fases 3 y 7.4 completadas:** planes `FREE`, `PRO` y `AGENCY` con trial de 14 días, límites en servidor por recurso, página de precios, indicador de uso en el dashboard con avisos al 80% y 100%, modal de upgrade, cobro por asiento de Agency, historial de suscripción y asignación manual desde el backoffice o por CLI.
 - **Cuentas:** Registro con verificación de email opcional, recuperación de contraseña con token de un solo uso y revocación de sesiones JWT al cambiar la contraseña.
 
 ## 🛠️ Stack Tecnológico
@@ -50,6 +51,8 @@ Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`Tenan
 - `POST /api/email/test`, `POST /api/email/enviar` — Prueba SMTP y envío manual (solo la cuenta configurada).
 - `POST /api/cotizaciones/[id]/enviar`, `POST /api/facturas/[id]/enviar` — Envío por correo con PDF adjunto.
 - `POST /api/equipo/invitaciones`, `POST /api/equipo/invitaciones/[id]` (`REENVIAR`/`REVOCAR`), `PATCH/DELETE /api/equipo/miembros/[id]`, `POST /api/equipo/transferir` — Gestión de equipo e invitaciones con permisos por rol.
+- `POST /api/admin/usuarios/[id]/acciones` — Acciones de soporte auditadas: suspender/reactivar, revocar sesiones, reenviar verificación, enlace de restablecimiento, nota interna e impersonación, además de `CAMBIAR_PLAN` para asignar el plan del workspace.
+- `402 LIMIT_REACHED` — Cualquier mutación o exportación que agote su cuota devuelve el payload uniforme `code`, `resource`, `plan`, `limit`, `used` y `cta` (`/precios`).
 - `GET /api/cotizaciones/[id]/pdf`, `GET /api/facturas/[id]/pdf` — Descarga del PDF generado en servidor.
 - `GET /api/health` — Healthcheck público: comprueba la base de datos y devuelve `200` o `503` con latencia y uptime.
 
@@ -65,6 +68,7 @@ Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`Tenan
 ## 🛡️ Administración (staff)
 
 El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario normal es redirigido al dashboard sin ver la sección.
+- **Menú y alcance exclusivos de staff:** la sesión `STAFF` muestra solo el enlace **Administración** (sin selector de workspace); cualquier ruta del CRM o de cuenta (`/`, `/clientes`, `/equipo`, `/precios`, `/login`, etc.) la redirige a `/admin`. Las APIs del CRM responden `403` para `STAFF`, salvo `/api/admin/*`, `/api/auth/*`, `/api/health` y `/api/registro`. Durante una impersonación la sesión opera como `USER` y usa el menú, las páginas y las APIs del usuario objetivo.
 
 - **Promover o revocar staff:** `pnpm admin promote persona@dominio.cl` y `pnpm admin demote persona@dominio.cl`. `pnpm admin list` muestra el staff actual.
 - **Panel:** métricas de cuentas (totales, verificadas, activas en 7 días y documentos), búsqueda por email, nombre o RUT, y listado paginado.
@@ -108,6 +112,30 @@ pnpm workspace verify
 # Crea los workspaces que falten y asocia los registros huérfanos
 pnpm workspace backfill
 ```
+## 💳 Planes, cuotas y facturación
+
+Los planes viven en `src/lib/billing/plans.ts`, las reglas puras en `src/lib/billing/entitlements.ts` y el consumo por workspace en `src/lib/usage.ts`. Cada workspace tiene una suscripción y una cuota compartida por todos sus miembros.
+
+| Plan | Precio (CLP, sin IVA) | Miembros | Clientes / productos | Cotizaciones/mes | Facturas/mes | Correos/mes | Exportaciones/mes |
+|---|---|---|---|---|---|---|---|
+| **Free** | $0 | 1 | 5 | 3 | 1 | 20 | 3 |
+| **Pro** | $9.900 / mes | 1 | Ilimitados | 100 | 50 | 500 | 100 |
+| **Agency** | $4.900 / asiento / mes | Hasta 5 asientos | Ilimitados | Ilimitadas | Ilimitadas | 2.000 | Ilimitadas |
+
+- **Trial de 14 días:** todo workspace nuevo arranca en `PRO` `TRIALING`; al vencer pasa a `FREE` sin borrar datos. Los workspaces existentes al migrar quedan `PRO` grandfathered.
+- **Cuotas:** el mes calendario es UTC y se cuenta por `workspaceId`, incluso con `WORKSPACES` apagado. La cuota diaria antiabuso de 50 correos/24 h se suma como techo de seguridad independiente.
+- **Precio por asiento:** Agency cuesta $4.900 por asiento/mes con mínimo de 1 y máximo de 5 ($24.500/mes). Aceptar invitaciones o expulsar miembros registra el cambio de asientos en `subscription_events`.
+- **Límites y 402:** los límites bloquean escrituras nuevas (clientes, cotizaciones, facturas, productos, correos, exportaciones y miembros al invitar/aceptar), nunca lecturas ni borran datos. La API responde `402` con `{ error, code: "LIMIT_REACHED", resource, plan, limit, used, cta }`; formularios y exportaciones muestran un aviso con enlace a `/precios`.
+- **Asignación manual:** staff cambia el plan desde `/admin/usuarios/[id]` (`CAMBIAR_PLAN`, auditado en `admin_audit_logs`) o con `pnpm plan set`. Cada cambio guarda en la misma transacción un evento en `subscription_events` (plan, estado, asientos, actor y metadatos).
+- **Fallback sin workspace:** las cuentas legadas sin membership aprovisionan su workspace personal (con trial Pro) al resolver facturación; `pnpm workspace backfill` repara en bloque. La migración `20261223120000_fase7_billing_workspace` crea `subscription_events`, fotografió las suscripciones existentes y cubrió workspaces sin suscripción.
+
+```bash
+pnpm plan list
+pnpm plan show persona@dominio.cl
+pnpm plan set persona@dominio.cl PRO
+pnpm plan history persona@dominio.cl
+```
+
 ## 📋 Requisitos Previos
 
 - Node.js (v22 recomendado)
@@ -203,13 +231,14 @@ APP_URL="http://localhost:3000"
 - `pnpm run seed`: Carga datos de ejemplo (idempotente, solo desarrollo).
 - `pnpm admin list|promote|demote <email>`: Gestiona el rol `STAFF` del backoffice.
 - `pnpm workspace backfill|verify`: Crea los workspaces personales que falten y audita que ningún registro quede sin workspace.
+- `pnpm plan list|show|set|history <email>`: Lista suscripciones, muestra el plan efectivo y precio de lista, asigna un plan (`FREE`/`PRO`/`AGENCY`) y consulta el historial de suscripción.
 - `pnpm run postinstall`: Ejecuta `prisma generate`.
 
 ## 🧪 Pruebas
 
 ### Unitarias e integración
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras. La suite actual contiene **163 pruebas**.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras, planes, precios por asiento, entitlements, trial, payload 402, reconocimiento de límites en cliente, fallback de billing, historial de suscripciones y navegación por rol con bloqueo de rutas/API para staff. La suite actual contiene **189 pruebas**.
 
 ```bash
 pnpm test
@@ -219,7 +248,7 @@ Se ejecutan también en CI en cada push y pull request. La configuración está 
 
 ### E2E con Playwright
 
-La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **21 pruebas** sobre los flujos críticos:
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **26 pruebas** sobre los flujos críticos:
 
 - login válido e inválido;
 - registro con un dominio de correo desechable;
@@ -228,9 +257,10 @@ La suite E2E ejecuta la aplicación real en modo producción y usa una base de d
 - facturar desde una cotización sin duplicar el impuesto;
 - crear y enviar una factura, comprobando `sentAt`;
 - exportar deals y facturas a CSV y validar cabecera y contenido;
-- administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`;
+- administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`; menú exclusivo de staff, redirección de rutas CRM a `/admin` y bloqueo de APIs CRM con `403`;
 - workspaces: aislamiento entre workspaces en lecturas, API y detalle ajeno, y cambio de workspace desde el sidebar con datos refrescados y persistentes tras recargar.
-- equipo: invitar por correo y aceptar la invitación como segundo usuario, workspace compartido con `WORKSPACES=true`, `MEMBER` bloqueado en la API (403), revocación de invitación, cambio de rol auditado y transferencia de propiedad con un único propietario.
+- equipo: invitar por correo y aceptar la invitación como segundo usuario, workspace compartido con `WORKSPACES=true`, `MEMBER` bloqueado en la API (403), revocación de invitación, cambio de rol auditado y transferencia de propiedad con un único propietario;
+- planes y cuotas: dashboard con uso y aviso al 100%, `402 LIMIT_REACHED` en API directa, aviso con CTA en la exportación de reportes, precio por asiento de Agency y asignación manual de Pro desde el backoffice con evento en el historial.
 
 ```bash
 # Instala el navegador una vez
@@ -274,6 +304,10 @@ La migración `20261215211706_fase7_workspaces_schema` añade las tablas `worksp
 La migración `20261216090000_fase7_workspace_context` pasa la unicidad de numeración y códigos a clave de workspace (`document_sequences`, `quotes`, `invoices` y `products`). Reaplica el backfill de forma idempotente, fusiona secuencias duplicadas conservando el valor mayor y aborta con un mensaje claro si detecta números de documento repetidos dentro de un workspace.
 
 La migración `20261216120000_fase7_team_roles` añade `workspace_audit_logs` y las columnas `invitations.acceptedByUserId` y `invitations.revokedAt`. Es aditiva y no requiere backfill.
+
+La migración `20261216150000_fase3_planes_cuotas` crea `subscriptions` y `usage_events`, añade `workspaceId` a `email_sends` y marca los workspaces existentes como `PRO` grandfathered.
+
+La migración `20261223120000_fase7_billing_workspace` crea `subscription_events` (historial inmutable de plan, estado, asientos, actor y metadatos), inserta una fotografía `SUBSCRIPTION_MIGRATED` por cada suscripción existente y asigna `PRO` grandfathered a los workspaces que hubieran quedado sin suscripción.
 
 ## 🤝 Reglas de Contribución y Codificación
 

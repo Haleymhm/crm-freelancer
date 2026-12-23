@@ -44,6 +44,7 @@ Todas se ejecutan desde el detalle del usuario y quedan en la auditoría.
 | Generar enlace de restablecimiento | El usuario no puede entrar o perdió el acceso al correo | Enlace de un solo uso válido 60 min; compártelo por un canal seguro |
 | Nota interna | Contexto de soporte, decisión tomada, seguimiento | Visible solo para staff |
 | Impersonar | Reproducir un error con el contexto del usuario | Máximo 30 min, banner visible y auditoría de inicio, fin y expiración |
+| Cambiar plan | El usuario necesita más cuota o se acordó un plan manual | Asigna `FREE`, `PRO` o `AGENCY` al workspace; queda auditado y rige de inmediato para todo el equipo |
 
 Reglas: no se puede suspender la propia cuenta, suspender a otro staff, revocar
 la propia sesión ni impersonar a otro staff, a uno mismo o a una cuenta
@@ -159,6 +160,10 @@ Notas:
   finalizar o expirar.
 - Durante una impersonación el workspace activo es el del usuario objetivo y el
   selector de workspace queda bloqueado; al salir se restaura el del staff.
+- El menú de una sesión `STAFF` solo muestra **Administración**; cualquier ruta
+  del CRM (`/`, `/clientes`, `/equipo`, `/precios`...) la redirige a `/admin`
+  y las APIs del CRM responden `403`. Para reproducir o atender un flujo del CRM
+  usa la impersonación; al terminar vuelve automáticamente a la vista de staff.
 - La composición de un workspace (invitaciones, cambios de rol, expulsiones y
   transferencia de propiedad) se audita en `workspace_audit_logs`; no debe
   confundirse con `admin_audit_logs`, que registra acciones del staff. Un
@@ -166,3 +171,61 @@ Notas:
   membership vigente en `memberships`: el rol del JWT no concede permisos por sí
   solo, y retirar la membership o degradar el rol surte efecto en la siguiente
   petición.
+
+## 12. Planes, cuotas y facturación
+
+Cada workspace tiene un plan (`FREE`, `PRO` o `AGENCY`), un trial inicial de
+14 días de `PRO` y una cuota compartida por todos sus miembros. Los precios son
+manuales por ahora (sin Stripe):
+
+| Plan | Precio referencia (CLP + IVA 19%) | Límites principales |
+| --- | --- | --- |
+| Free | $0 | 1 miembro, 5 clientes, 3 cotizaciones/mes, 1 factura/mes, 5 productos, 20 correos/mes, 3 exportaciones/mes |
+| Pro | $9.900 / mes | 1 miembro, clientes/productos ilimitados, 100 cotizaciones/mes, 50 facturas/mes, 500 correos/mes, 100 exportaciones/mes |
+| Agency | $4.900 / asiento / mes | Hasta 5 asientos, documentos, clientes, productos y exportaciones ilimitados, 2.000 correos/mes |
+
+### Diagnosticar un límite alcanzado
+
+1. Confirma el workspace activo del usuario: el plan es del workspace, no de la
+   cuenta; un usuario en varios workspaces puede tener planes distintos.
+2. En `/admin/usuarios/[id]`, revisa **Plan y facturación**: plan contractual y
+   efectivo, estado (`ACTIVE`, `TRIALING`, `PAST_DUE`, `CANCELED`), fin de trial,
+   marca grandfathered, asientos, precio de lista e historial reciente.
+3. En el dashboard del usuario, la tarjeta **Uso de tu plan** muestra `usado /
+   límite` por recurso y avisa al 80% y al 100%. En `/precios` ve la comparativa
+   y el precio por asiento de Agency.
+4. Por CLI, sin acceso a la UI:
+
+```bash
+pnpm plan list
+pnpm plan show persona@dominio.cl
+pnpm plan history persona@dominio.cl
+```
+
+La API responde `402` con `code: "LIMIT_REACHED"`, `resource`, `plan`, `limit`,
+`used` y `cta` a `/precios`. Los límites bloquean solo escrituras nuevas y
+exportaciones; nunca lecturas ni borran datos. Las cuotas mensuales se cuentan
+por mes calendario UTC (se reinician el día 1) y por `workspaceId`. La cuota
+antiabuso diaria de 50 correos/24 h es independiente del plan y puede suspender
+la cuenta (sección 8).
+
+### Asignar o cambiar un plan
+
+- **Backoffice:** `/admin/usuarios/[id]` → **Plan del workspace** → elige
+  `FREE`, `PRO` o `AGENCY` → **Guardar plan**. La acción es `CAMBIAR_PLAN`, deja
+  el plan en `ACTIVE`, limpia trial y grandfathering, y se audita en
+  `admin_audit_logs` como `PLAN_CHANGED` y en `subscription_events` como
+  `PLAN_ASSIGNED`.
+- **CLI:** `pnpm plan set persona@dominio.cl PRO` (mismos efectos y auditoría,
+  actor `cli:plan`).
+- El cambio aplica de inmediato al workspace y a todo su equipo. No edites
+  suscripciones por SQL manual.
+- **Trial vencido:** pasa a `FREE` sin borrar datos; si el usuario necesita
+  seguir trabajando, ofrécele upgrade y asigna el plan acordado.
+- **Cuenta sin workspace:** el sistema aprovisiona su workspace personal con
+  trial Pro al resolver billing; si detectas un lote, ejecuta
+  `pnpm workspace backfill`.
+- **Historial:** `subscription_events` guarda `TRIAL_STARTED`,
+  `PLAN_ASSIGNED`, `SUBSCRIPTION_MIGRATED` y `SEATS_CHANGED` (aceptación de
+  invitaciones y expulsiones para el cobro por asiento). `pnpm plan history`
+  o el detalle de admin muestran los últimos eventos.

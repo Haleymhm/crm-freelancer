@@ -51,7 +51,6 @@ export default async function DashboardLayout({
             ) : null}
             <div className="flex min-h-0 flex-1 flex-col md:flex-row">
                 <Sidebar
-                    isStaff={role === "STAFF"}
                     userName={session.user.name}
                     userEmail={session.user.email}
                     role={role}

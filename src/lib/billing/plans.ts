@@ -39,21 +39,32 @@ export interface PlanLimits {
     members: number
 }
 
+/** Unidad de cobro del plan: precio plano mensual o por asiento. */
+export type BillingUnit = "flat" | "seat"
+
 export interface PlanDefinition {
     id: Plan
     name: string
+    /**
+     * Precio mensual del plan llano o precio mensual de cada asiento cuando
+     * `billingUnit` es `"seat"`. Los importes son CLP sin IVA.
+     */
     priceClp: number
+    billingUnit: BillingUnit
     priceLabel: string
     tagline: string
     limits: PlanLimits
     highlights: string[]
 }
 
+export const VAT_RATE = 19
+
 export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
     FREE: {
         id: "FREE",
         name: "Free",
         priceClp: 0,
+        billingUnit: "flat",
         priceLabel: "$0",
         tagline: "Para probar el CRM y freelancers ocasionales.",
         limits: {
@@ -76,6 +87,7 @@ export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
         id: "PRO",
         name: "Pro",
         priceClp: 9900,
+        billingUnit: "flat",
         priceLabel: "$9.900 / mes",
         tagline: "Para el freelancer activo que vive de cotizar y facturar.",
         limits: {
@@ -97,9 +109,10 @@ export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
     AGENCY: {
         id: "AGENCY",
         name: "Agency",
-        priceClp: 24900,
-        priceLabel: "$24.900 / mes",
-        tagline: "Para agencias pequeñas que trabajan en equipo.",
+        priceClp: 4900,
+        billingUnit: "seat",
+        priceLabel: "$4.900 / asiento / mes",
+        tagline: "Para agencias pequeñas que trabajan en equipo; pagas por asiento.",
         limits: {
             clients: null,
             quotesPerMonth: null,
@@ -111,6 +124,7 @@ export const PLAN_DEFINITIONS: Record<Plan, PlanDefinition> = {
         },
         highlights: [
             "Hasta 5 miembros por workspace",
+            "Precio por asiento: $4.900/mes",
             "Documentos, clientes y productos ilimitados",
             "2.000 correos al mes",
             "Exportaciones ilimitadas",
@@ -128,6 +142,34 @@ export function getPlanDefinition(plan: Plan): PlanDefinition {
 
 export function formatLimitValue(limit: number | null): string {
     return limit === null ? "Ilimitado" : String(limit)
+}
+
+/** Un workspace nunca se cobra con menos de un asiento. */
+export function billableSeats(seats: number | null | undefined): number {
+    const normalized = Math.trunc(Number(seats))
+    return Number.isFinite(normalized) && normalized > 0 ? normalized : 1
+}
+
+/** Precio mensual del plan en CLP sin IVA según los asientos ocupados. */
+export function calculatePlanMonthlyPrice(
+    plan: Plan,
+    seats: number | null | undefined = 1
+): number {
+    const definition = PLAN_DEFINITIONS[plan]
+    if (definition.billingUnit === "seat") {
+        return definition.priceClp * billableSeats(seats)
+    }
+    return definition.priceClp
+}
+
+/** Precio unitario por asiento, o null si el plan es de precio plano. */
+export function getSeatPrice(plan: Plan): number | null {
+    const definition = PLAN_DEFINITIONS[plan]
+    return definition.billingUnit === "seat" ? definition.priceClp : null
+}
+
+export function isSeatBasedPlan(plan: Plan): boolean {
+    return PLAN_DEFINITIONS[plan].billingUnit === "seat"
 }
 
 export function isSubscriptionStatus(value: unknown): value is SubscriptionStatus {

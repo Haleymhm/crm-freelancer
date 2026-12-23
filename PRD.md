@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — CRM Freelancer
 
-> **Última actualización:** 15 de diciembre de 2026.
-> Este documento describe el producto tal como está implementado en `develop`; la **Fase 4 (catálogo de productos)** está completada y los **E2E con Playwright (R-37)** están cerrados. Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md).
+> **Última actualización:** 23 de diciembre de 2026.
+> Este documento describe el producto tal como está implementado en `develop`; las fases 3 (planes, cuotas y entitlements), 4 (catálogo de productos), 6 (administración y antiabuso), 7 (workspaces y equipos, incluido 7.4 billing por workspace) y los E2E con Playwright (R-37) están completados. Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md) y [`SAAS_ROADMAP.md`](SAAS_ROADMAP.md).
 
 ## 1. Resumen
 
@@ -15,15 +15,19 @@ CRM minimalista en español para freelancers, agencias pequeñas y negocios de s
 - **Autenticación:** Auth.js v5 (beta) con estrategia JWT y credenciales (bcrypt).
 - **UI:** dnd-kit para el Kanban, React Hook Form + Zod para formularios, Recharts para reportes.
 - **Documentos:** PDF generado en servidor con `@react-pdf/renderer`.
-- **Correo:** Gmail SMTP con contraseña de aplicación (Nodemailer).
+- **Correo:** Gmail SMTP con contraseña de aplicación (Nodemailer) por ahora; el proveedor transaccional con dominio propio es el alcance pendiente de la Fase 2 del roadmap.
+- **Planes y cuotas:** catálogo `FREE`/`PRO`/`AGENCY` en `src/lib/billing/plans.ts`, reglas puras en `entitlements.ts`, suscripción por workspace e historial en `subscription_events` (sin Stripe hasta la Fase 4).
 - **Moneda:** peso chileno (CLP) sin decimales, con formato `es-CL` y redondeo a pesos enteros en cliente y servidor.
 - **Pruebas:** Vitest 5 para lógica unitaria e integración, y Playwright 1.66 (Chromium) para E2E contra la aplicación real.
 
 ## 3. Modelo de datos
 
-Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
+Las entidades de negocio pertenecen a un `Workspace` (tenant activo) y conservan `userId` como autor del registro. Las lecturas filtran por `workspaceId` con `WORKSPACES=true`; con el flag apagado filtran por `userId`.
 
-- **User:** cuenta del freelancer. Incluye `emailVerified` y `tokenVersion` (revocación de sesiones).
+- **User:** cuenta del freelancer. Incluye `emailVerified`, `tokenVersion` (revocación de sesiones) y estado de suspensión.
+- **Workspace / Membership / Invitation:** workspace con `name` y `slug` único; membership con rol `OWNER`, `ADMIN` o `MEMBER`; invitación con hash SHA-256 del token, caducidad de 7 días y trazabilidad de aceptación/revocación.
+- **Subscription / SubscriptionEvent:** una suscripción por workspace (plan, estado `ACTIVE`/`TRIALING`/`PAST_DUE`/`CANCELED`, trial y periodo) e historial inmutable de plan, estado y asientos con actor y metadatos.
+- **UsageEvent / EmailSend / WorkspaceAuditLog / AdminAuditLog:** consumo mensual de exportaciones, envíos de correo por workspace, auditoría de composición del workspace y auditoría del backoffice de staff.
 - **Client:** cliente unificado para **personas y empresas** (`type`, `name`, `taxId`, email, teléfono, contacto, web, dirección y notas). No existen entidades separadas de “Company” y “Contact”.
 - **Deal:** oportunidad del pipeline con valor, etapa, cliente opcional, descripción y fecha estimada de cierre.
 - **Quote:** cotización asociada a un deal, con ítems JSON, subtotal, impuesto, `taxRate`, total, estado y fecha de envío.
@@ -108,6 +112,17 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - **UI (`/equipo`):** miembros, roles, invitaciones pendientes, actividad reciente y acciones de invitar, reenviar, revocar, cambiar rol, expulsar y transferir propiedad.
 - **Colaboración:** requiere `WORKSPACES=true` para que las lecturas se compartan por workspace; apagado, cada usuario sigue viendo solo sus propios registros.
 
+### 4.10 Planes, cuotas y billing por workspace — Fases 3 y 7.4, completadas
+
+- **Planes:** `FREE` ($0), `PRO` ($9.900/mes plano) y `AGENCY` ($4.900/asiento/mes, mínimo 1 y máximo 5 asientos; tope $24.500/mes). Precios en CLP + IVA 19%.
+- **Límites:** Free 1 miembro, 5 clientes, 3 cotizaciones/mes, 1 factura/mes, 5 productos, 20 correos/mes y 3 exportaciones/mes; Pro 1 miembro, clientes/productos ilimitados, 100 cotizaciones/mes, 50 facturas/mes, 500 correos/mes y 100 exportaciones/mes; Agency hasta 5 miembros, clientes/productos/documentos/exportaciones ilimitados y 2.000 correos/mes.
+- **Trial y grandfathering:** workspace nuevo en `PRO` `TRIALING` por 14 días; al vencer cae a `FREE` sin borrar datos. Workspaces previos a la migración quedan `PRO` grandfathered.
+- **Cuotas por workspace:** conteo mensual calendario UTC por `workspaceId` (compartido por el equipo). La cuota diaria antiabuso de 50 correos/24 h permanece como techo independiente.
+- **Enforcement:** los límites bloquean escrituras nuevas (clientes, cotizaciones, facturas, productos, correos, exportaciones y miembros al invitar/aceptar) y nunca lecturas ni borrados. La API responde `402` con `code: "LIMIT_REACHED"`, `resource`, `plan`, `limit`, `used` y `cta` a `/precios`; formularios y exportaciones muestran un aviso con CTA.
+- **Precio por asiento e historial:** aceptar invitaciones o expulsar miembros registra `SEATS_CHANGED` en `subscription_events`; el alta, cambio de plan y migración también quedan auditados. La UI de `/precios`, el dashboard, el modal de upgrade y el backoffice muestran asientos y precio mensual.
+- **Asignación manual:** staff cambia el plan con `CAMBIAR_PLAN` en `/admin/usuarios/[id]` (auditado en `admin_audit_logs` y `subscription_events`) o con `pnpm plan list|show|set|history <email>`.
+- **Fallback sin workspace:** una cuenta sin membership obtiene su workspace personal con trial Pro al resolver billing; `pnpm workspace backfill` repara lotes.
+
 ## 5. Seguridad y calidad
 
 - Aislamiento por workspace activo (o por `userId` con `WORKSPACES` apagado) y validación de propiedad de relaciones (clientes, deals, cotizaciones): las lecturas usan `TenantScope` y las escrituras guardan `workspaceId` y `userId`, con la membership validada contra la base en cada petición.
@@ -115,15 +130,15 @@ Todas las entidades de negocio pertenecen a un `User` y se filtran por `userId`.
 - Protección CSRF por origen, CSP con nonce por petición y cabeceras de seguridad.
 - Cookies `HttpOnly`, `SameSite=Lax` y `Secure`/prefijo `__Host-` en producción.
 - `Cache-Control: no-store` en respuestas autenticadas.
-- Pruebas unitarias con Vitest (163 pruebas) y E2E con Playwright (21 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
-- La suite E2E usa una base de datos aislada (`E2E_DATABASE_URL` obligatoria), SMTP simulado solo con `E2E=true` + `EMAIL_TRANSPORT=mock`, guarda captura/vídeo/trace en fallo y corre en un job de CI separado con PostgreSQL 16.
+- Pruebas unitarias con Vitest (189 pruebas) y E2E con Playwright (26 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
+- La suite E2E usa una base de datos aislada (`E2E_DATABASE_URL` obligatoria), SMTP simulado solo con `E2E=true` + `EMAIL_TRANSPORT=mock`, guarda captura/vídeo/trace en fallo y corre en un job de CI separado con PostgreSQL 16. Incluye límites 402 en API, aviso de exportación en UI y asignación manual de plan con historial.
 - Healthcheck `/api/health` y logs estructurados en JSON.
 
 ## 6. Limitaciones y siguientes pasos
 
-- El tenant de datos es el workspace activo, con roles `OWNER`, `ADMIN` y `MEMBER` en `memberships`, matriz de permisos, invitaciones y auditoría de equipo desde la Fase 7.3. La colaboración real entre miembros necesita `WORKSPACES=true`; con el flag apagado las lecturas siguen separadas por `userId`. Existe además un rol global `STAFF` para el backoffice de administración, sin permisos sobre los datos de cada cuenta.
+- El tenant de datos es el workspace activo, con roles `OWNER`, `ADMIN` y `MEMBER` en `memberships`, matriz de permisos, invitaciones y auditoría de equipo desde la Fase 7.3. La colaboración real entre miembros necesita `WORKSPACES=true`; con el flag apagado las lecturas siguen separadas por `userId`. Existe además un rol global `STAFF` para el backoffice de administración: su menú muestra solo `/admin`, las rutas del CRM lo redirigen a `/admin` y las APIs del CRM responden `403` salvo durante una impersonación, que opera como el usuario objetivo.
 - El rate limiting distribuido requiere configurar Redis/Upstash; sin ello usa memoria del proceso.
 - Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la Fase 4), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
-- No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago.
-- El correo depende de Gmail SMTP (límite diario y posible bloqueo de puertos salientes en algunos hostings).
+- No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago: la asignación de planes es manual (backoffice/CLI) hasta la Fase 4 del roadmap (Stripe y DTE).
+- El correo depende de Gmail SMTP (límite diario y posible bloqueo de puertos salientes en algunos hostings); la Fase 2 del roadmap migrará a un proveedor transaccional.
 - Roadmap de conversión a SaaS por fases: [`SAAS_ROADMAP.md`](SAAS_ROADMAP.md).

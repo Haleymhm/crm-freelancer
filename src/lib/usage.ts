@@ -10,6 +10,10 @@ import {
     type UsageResource,
 } from "@/lib/billing/entitlements"
 import { resolveWorkspaceSubscription } from "@/lib/billing/subscription"
+import {
+    calculatePlanMonthlyPrice,
+    getPlanDefinition,
+} from "@/lib/billing/plans"
 import type { BillingOverviewDTO, BillingUsageItemDTO } from "@/types/billing"
 
 export type UsageEventKind = "EXPORT"
@@ -135,6 +139,9 @@ export async function getBillingOverview(
         }
     })
 
+    const planDefinition = getPlanDefinition(resolved.effectivePlan)
+    const seats = Math.max(1, counts.members)
+
     return {
         workspaceId: workspace.id,
         workspaceName: workspace.name,
@@ -146,6 +153,12 @@ export async function getBillingOverview(
             : null,
         trialDaysLeft: resolved.trialDaysLeft,
         grandfathered: resolved.subscription.grandfathered,
+        seats,
+        billingUnit: planDefinition.billingUnit,
+        monthlyPriceClp: calculatePlanMonthlyPrice(
+            resolved.effectivePlan,
+            seats
+        ),
         periodStart: period.start.toISOString(),
         periodEnd: period.end.toISOString(),
         usage,

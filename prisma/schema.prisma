@@ -72,6 +72,7 @@ model Workspace {
     documentSequences DocumentSequence[]
     auditLogs         WorkspaceAuditLog[]
     subscription      Subscription?
+    subscriptionEvents SubscriptionEvent[]
     emailSends        EmailSend[]
     usageEvents       UsageEvent[]
 
@@ -112,6 +113,31 @@ model Subscription {
 
     @@index([plan, status])
     @@map("subscriptions")
+}
+
+// Historial de cambios de plan, trial y asientos. Conserva la fotografía
+// previa y posterior de cada transición para auditar la facturación aunque la
+// suscripción vigente se sobrescriba.
+model SubscriptionEvent {
+    id             String              @id @default(uuid())
+    workspaceId    String
+    actorId        String?
+    actorEmail     String
+    kind           String
+    previousPlan   Plan?
+    newPlan        Plan?
+    previousStatus SubscriptionStatus?
+    newStatus      SubscriptionStatus?
+    previousSeats  Int?
+    newSeats       Int?
+    metadata       Json?
+    createdAt      DateTime            @default(now())
+
+    workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+    @@index([workspaceId, createdAt])
+    @@index([kind, createdAt])
+    @@map("subscription_events")
 }
 
 // Registro de consumo no derivable de una tabla de negocio (por ahora,

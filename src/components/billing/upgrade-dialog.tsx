@@ -11,12 +11,17 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog"
-import { getPlanDefinition, type Plan } from "@/lib/billing/plans"
+import {
+    calculatePlanMonthlyPrice,
+    getPlanDefinition,
+    type Plan,
+} from "@/lib/billing/plans"
 import { formatCurrency } from "@/lib/utils"
 
 interface UpgradeDialogProps {
     currentPlan?: Plan
     targetPlan?: Plan
+    seats?: number
     triggerLabel?: string
     triggerVariant?: "default" | "outline" | "secondary"
     triggerSize?: "default" | "sm" | "lg"
@@ -26,6 +31,7 @@ interface UpgradeDialogProps {
 export function UpgradeDialog({
     currentPlan,
     targetPlan = "PRO",
+    seats = 1,
     triggerLabel,
     triggerVariant = "default",
     triggerSize = "default",
@@ -33,6 +39,7 @@ export function UpgradeDialog({
 }: UpgradeDialogProps) {
     const [open, setOpen] = useState(false)
     const target = getPlanDefinition(targetPlan)
+    const monthlyPrice = calculatePlanMonthlyPrice(targetPlan, seats)
 
     return (
         <>
@@ -64,14 +71,23 @@ export function UpgradeDialog({
                                 <span className="text-lg font-bold">
                                     {formatCurrency(target.priceClp)}
                                     <span className="text-sm font-normal text-muted-foreground">
-                                        {" "}
-                                        / mes
+                                        {target.billingUnit === "seat"
+                                            ? " / asiento / mes"
+                                            : " / mes"}
                                     </span>
                                 </span>
                             </div>
                             <p className="mt-1 text-xs text-muted-foreground">
                                 Precio en CLP + IVA 19%.
                             </p>
+                            {target.billingUnit === "seat" ? (
+                                <p className="mt-2 text-xs">
+                                    Con {seats} asiento{seats === 1 ? "" : "s"}:{" "}
+                                    <span className="font-medium">
+                                        {formatCurrency(monthlyPrice)} / mes
+                                    </span>
+                                </p>
+                            ) : null}
                             {currentPlan ? (
                                 <p className="mt-3 text-xs text-muted-foreground">
                                     Plan actual: {getPlanDefinition(currentPlan).name}

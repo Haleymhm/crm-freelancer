@@ -23,6 +23,9 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { clientSchema, ClientFormData } from "@/lib/validations/client"
+import { LimitReachedAlert } from "@/components/billing/limit-reached-alert"
+import { parseLimitReached } from "@/lib/billing/limit-reached"
+import type { LimitReachedPayload } from "@/lib/billing/entitlements"
 
 export interface ClientRecord {
     id: string
@@ -47,6 +50,7 @@ interface ClientFormProps {
 export function ClientForm({ open, onOpenChange, client, onSuccess }: ClientFormProps) {
     const [loading, setLoading] = useState(false)
     const [submitError, setSubmitError] = useState<string | null>(null)
+    const [limitReached, setLimitReached] = useState<LimitReachedPayload | null>(null)
 
     const {
         register,
@@ -74,6 +78,7 @@ export function ClientForm({ open, onOpenChange, client, onSuccess }: ClientForm
 
     useEffect(() => {
         setSubmitError(null)
+        setLimitReached(null)
         if (client) {
             reset({
                 type: client.type,
@@ -104,6 +109,7 @@ export function ClientForm({ open, onOpenChange, client, onSuccess }: ClientForm
     const onSubmit = async (data: ClientFormData) => {
         setLoading(true)
         setSubmitError(null)
+        setLimitReached(null)
 
         try {
             const url = client ? `/api/clientes/${client.id}` : "/api/clientes"
@@ -123,7 +129,12 @@ export function ClientForm({ open, onOpenChange, client, onSuccess }: ClientForm
                 onOpenChange(false)
             } else {
                 const err = await response.json().catch(() => null)
-                setSubmitError(err?.error || "Error al guardar el cliente")
+                const limit = parseLimitReached(err)
+                if (limit) {
+                    setLimitReached(limit)
+                } else {
+                    setSubmitError(err?.error || "Error al guardar el cliente")
+                }
             }
         } catch (error) {
             console.error("Error saving client:", error)
@@ -258,6 +269,9 @@ export function ClientForm({ open, onOpenChange, client, onSuccess }: ClientForm
                             />
                         </div>
 
+                        {limitReached ? (
+                            <LimitReachedAlert payload={limitReached} />
+                        ) : null}
                         {submitError && (
                             <p className="text-sm text-red-500">{submitError}</p>
                         )}

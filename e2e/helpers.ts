@@ -12,15 +12,21 @@ import {
 
 async function loginAs(
     page: Page,
-    user: { email: string; password: string }
+    user: { email: string; password: string },
+    destination: { url: RegExp; heading: string } = {
+        url: /\/$/,
+        heading: "Dashboard",
+    }
 ): Promise<void> {
     await page.goto("/login")
     await page.getByLabel("Correo electrónico", { exact: true }).fill(user.email)
     await page.getByLabel("Contraseña", { exact: true }).fill(user.password)
     await page.getByRole("button", { name: "Iniciar Sesión", exact: true }).click()
 
-    await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible()
+    await expect(page).toHaveURL(destination.url)
+    await expect(
+        page.getByRole("heading", { name: destination.heading, exact: true })
+    ).toBeVisible()
 }
 
 export async function loginAsE2eUser(page: Page): Promise<void> {
@@ -28,7 +34,10 @@ export async function loginAsE2eUser(page: Page): Promise<void> {
 }
 
 export async function loginAsStaff(page: Page): Promise<void> {
-    await loginAs(page, E2E_STAFF_USER)
+    await loginAs(page, E2E_STAFF_USER, {
+        url: /\/admin$/,
+        heading: "Administración",
+    })
 }
 
 export async function loginAsSuspendable(page: Page): Promise<void> {
