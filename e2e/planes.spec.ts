@@ -181,6 +181,20 @@ test.describe("Planes, cuotas y entitlements", () => {
         const exportsUsage = page.getByTestId("usage-exports")
         await expect(exportsUsage).toContainText("3 / 3")
         await expect(exportsUsage).toContainText("Límite alcanzado")
+
+        // La exportación agotada muestra un aviso con CTA en vez de abrir el JSON 402.
+        await page.getByRole("link", { name: "Reportes", exact: true }).click()
+        await expect(page).toHaveURL(/\/reportes/)
+        await page.getByRole("link", { name: "Deals CSV", exact: true }).click()
+        const alert = page.getByTestId("limit-reached-alert")
+        await expect(alert).toBeVisible()
+        await expect(alert).toContainText("Límite del plan alcanzado")
+        await expect(alert).toContainText("Uso actual: 3 de 3")
+        await expect(alert).toContainText("Plan Free")
+        await expect(
+            alert.getByRole("link", { name: "Mejorar plan", exact: true })
+        ).toHaveAttribute("href", "/precios")
+        await expect(page).toHaveURL(/\/reportes/)
     })
 
     test("staff asigna Pro manualmente y el workspace queda desbloqueado", async ({

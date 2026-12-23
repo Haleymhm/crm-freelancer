@@ -22,6 +22,9 @@ import {
     SelectValue,
 } from "@/components/ui/select"
 import { useToast } from "@/components/ui/toast"
+import { LimitReachedAlert } from "@/components/billing/limit-reached-alert"
+import { parseLimitReached } from "@/lib/billing/limit-reached"
+import type { LimitReachedPayload } from "@/lib/billing/entitlements"
 import { Mail, Send } from "lucide-react"
 
 export interface EmailClientOption {
@@ -139,6 +142,7 @@ function EmailComposerBody({
     const [message, setMessage] = useState(defaultMessage)
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [limitReached, setLimitReached] = useState<LimitReachedPayload | null>(null)
 
     const handleClientChange = (value: string) => {
         setClientId(value)
@@ -151,6 +155,7 @@ function EmailComposerBody({
         event.preventDefault()
         setLoading(true)
         setError(null)
+        setLimitReached(null)
 
         try {
             const payload: Record<string, unknown> = {
@@ -171,7 +176,12 @@ function EmailComposerBody({
 
             if (!response.ok) {
                 const err = await response.json().catch(() => null)
-                setError(err?.error || "No se pudo enviar el correo.")
+                const limit = parseLimitReached(err)
+                if (limit) {
+                    setLimitReached(limit)
+                } else {
+                    setError(err?.error || "No se pudo enviar el correo.")
+                }
                 return
             }
 
@@ -278,6 +288,9 @@ function EmailComposerBody({
                 />
             </div>
 
+            {limitReached ? (
+                <LimitReachedAlert payload={limitReached} />
+            ) : null}
             {error && (
                 <p role="alert" className="text-sm text-red-600">
                     {error}

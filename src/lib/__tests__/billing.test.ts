@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
     PLAN_DEFINITIONS,
     PLAN_LIST,
@@ -28,6 +28,7 @@ import {
     resolveEffectivePlan,
     trialDaysLeft,
 } from "@/lib/billing/entitlements"
+import { parseLimitReached, readLimitReached } from "@/lib/billing/limit-reached"
 
 const NOW = new Date("2026-12-16T12:00:00.000Z")
 
@@ -204,6 +205,41 @@ describe("plan efectivo y trial", () => {
             trialDaysLeft({ status: "ACTIVE", trialEndsAt: trial.trialEndsAt }, NOW)
         ).toBe(0)
         expect(trialDaysLeft(null, NOW)).toBe(0)
+    })
+})
+
+describe("reconocimiento de respuestas 402 en cliente", () => {
+    const payload = {
+        error: "Alcanzaste el límite.",
+        code: "LIMIT_REACHED",
+        resource: "exports",
+        plan: "FREE",
+        limit: 3,
+        used: 3,
+        cta: { label: "Mejorar plan", href: "/precios" },
+    }
+
+    it("extrae un payload LIMIT_REACHED completo y descarta otros errores", () => {
+        expect(parseLimitReached(payload)).toEqual(payload)
+        expect(parseLimitReached(null)).toBeNull()
+        expect(parseLimitReached("texto")).toBeNull()
+        expect(parseLimitReached({ error: "No autorizado" })).toBeNull()
+        expect(parseLimitReached({ ...payload, cta: null })).toBeNull()
+        expect(parseLimitReached({ ...payload, limit: "3" })).toBeNull()
+    })
+
+    it("solo lee el cuerpo en respuestas 402", async () => {
+        const json = vi.fn(async () => payload)
+        const response = { status: 400, json } as unknown as Response
+        expect(await readLimitReached(response)).toBeNull()
+        expect(json).not.toHaveBeenCalled()
+
+        const limit = await readLimitReached({
+            status: 402,
+            json,
+        } as unknown as Response)
+        expect(limit).toEqual(payload)
+        expect(json).toHaveBeenCalledTimes(1)
     })
 })
 
