@@ -105,7 +105,8 @@ test.describe("Planes, cuotas y entitlements", () => {
         await expect(proCard).toContainText("9.900")
         await expect(proCard).toContainText("+ IVA 19%")
         const agencyCard = page.getByTestId("plan-card-AGENCY")
-        await expect(agencyCard).toContainText("24.900")
+        await expect(agencyCard).toContainText("4.900")
+        await expect(agencyCard).toContainText("asiento")
         await expect(page.getByTestId("plan-card-FREE")).toContainText("Tu plan actual")
 
         await proCard.getByRole("button", { name: "Elegir Pro", exact: true }).click()
@@ -240,6 +241,31 @@ test.describe("Planes, cuotas y entitlements", () => {
             })
             expect(audit?.actorEmail).toBe("e2e.admin@example.invalid")
             expect(audit?.metadata).toMatchObject({ plan: "PRO", previousPlan: "FREE" })
+
+            const subscriptionEvent =
+                await prisma.subscriptionEvent.findFirst({
+                    where: { workspaceId, kind: "PLAN_ASSIGNED" },
+                    orderBy: { createdAt: "desc" },
+                    select: {
+                        previousPlan: true,
+                        newPlan: true,
+                        previousStatus: true,
+                        newStatus: true,
+                        newSeats: true,
+                        actorEmail: true,
+                    },
+                })
+            expect(subscriptionEvent).toEqual({
+                previousPlan: "FREE",
+                newPlan: "PRO",
+                previousStatus: "ACTIVE",
+                newStatus: "ACTIVE",
+                newSeats: 1,
+                actorEmail: "e2e.admin@example.invalid",
+            })
+            await expect(
+                page.getByText("Plan asignado", { exact: false }).first()
+            ).toBeVisible()
 
             await page.context().clearCookies()
             await loginAsBillingUser(page)

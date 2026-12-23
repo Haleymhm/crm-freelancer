@@ -104,14 +104,14 @@ PostgreSQL en Neon
 |---|---|---|---|
 | **Free** | $0 | 1 usuario, 5 clientes, 3 cotizaciones/mes, 1 factura/mes, 20 correos/mes | Prueba y freelancers ocasionales |
 | **Pro** | $9.900/mes | 1 usuario, clientes ilimitados, 100 cotizaciones/mes, 50 facturas/mes, 500 correos/mes | Freelancer activo |
-| **Agency** | $24.900/mes | Hasta 5 usuarios, documentos ilimitados, 2.000 correos/mes, soporte prioritario | Agencias pequeñas |
+| **Agency** | $4.900/asiento/mes | Hasta 5 asientos (tope $24.500/mes), documentos ilimitados, 2.000 correos/mes, soporte prioritario | Agencias pequeñas |
 
 Reglas comerciales:
 
 - **Trial de 14 días sin tarjeta** con límites de Pro; al terminar cae a Free.
 - **Grandfathering:** los primeros usuarios se mantienen en Pro sin cobro durante 3–6 meses.
 - **Avisos al 80% y 100%** de cada cuota, con CTA de upgrade.
-- **Sin cobro por asiento** hasta la fase 7; después, Agency pasa a precio por asiento.
+- **Cobro por asiento:** Agency cuesta $4.900 por asiento/mes con un mínimo de 1 asiento y un máximo de 5 (un workspace equipo paga según sus miembros activos). Pro y Free son de precio plano.
 - **Impuestos:** precios en CLP; el IVA (19%) se muestra y se factura según la normativa chilena.
 - **Facturación electrónica:** Stripe cobra, pero la emisión de DTE (boleta/factura) se resuelve con un proveedor tipo OpenFactura/LibreDTE o con proceso manual asistido.
 
@@ -456,10 +456,21 @@ Objetivo: que un workspace deje de ser personal y pueda compartirse con un equip
 
 #### 7.4 Billing por workspace (0,5 semana)
 
+**Estado:** completada (23-dic-2026).
+
 1. Mover la suscripción de `User` a `Workspace`.
 2. Migrar suscripciones existentes conservando historial.
 3. Precio por asiento para Agency.
 4. Fallback temporal para cuentas sin workspace.
+
+**Resultados y verificación**
+
+- La `Subscription` ya vive en `Workspace` desde la Fase 3 (una por workspace, la cuota es compartida por el tenant). La 7.4 la consolida sin esquema de suscripción por usuario.
+- Migración `20261223120000_fase7_billing_workspace`: crea `subscription_events` (historial inmutable de plan, estado, asientos, actor y metadatos), deja una fotografía `SUBSCRIPTION_MIGRATED` de cada suscripción existente y cubre con Pro grandfathered los workspaces que hubieran quedado sin suscripción. Aplicada en desarrollo y `crm_e2e`.
+- `SubscriptionEvent` registra `TRIAL_STARTED`, `PLAN_ASSIGNED`, `SUBSCRIPTION_MIGRATED` y `SEATS_CHANGED`. La asignación manual (backoffice y `pnpm plan set`) escribe el cambio de suscripción y el evento en la misma transacción; `pnpm plan history <email>` y el detalle de admin muestran el historial.
+- Precio por asiento en `src/lib/billing/plans.ts`: Agency cuesta $4.900 por asiento/mes, con mínimo de 1 asiento y máximo 5 miembros; `calculatePlanMonthlyPrice` calcula el total y el DTO de facturación expone asientos, unidad y precio mensual. La UI de `/precios`, el indicador del dashboard, el modal de upgrade y el backoffice muestran el desglose. Los cambios de asientos al aceptar invitaciones o expulsar miembros quedan en `subscription_events`.
+- Fallback temporal para cuentas sin workspace: `resolveUserBillingContext` detecta la ausencia de membership y aprovisiona el workspace personal (con trial Pro de 14 días) antes de resolver el plan; `resolveTenantScope`, el detalle de admin y `pnpm plan set` reutilizan ese mismo camino. `pnpm workspace backfill` sigue disponible para reparaciones masivas.
+- Pruebas: 5 unitarias nuevas (183 totales) de precio por asiento, precio plano, fallback y registro de eventos; E2E de `planes.spec.ts` ajustado al precio por asiento y al historial de suscripción. Verificado 183/183 Vitest, 25/25 E2E en `crm_e2e`, `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`.
 
 #### Criterios de aceptación
 

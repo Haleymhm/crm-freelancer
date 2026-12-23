@@ -3,9 +3,13 @@ import {
     PLAN_DEFINITIONS,
     PLAN_LIST,
     PLANS,
+    billableSeats,
+    calculatePlanMonthlyPrice,
     formatLimitValue,
     getPlanDefinition,
+    getSeatPrice,
     isPlan,
+    isSeatBasedPlan,
 } from "@/lib/billing/plans"
 import {
     DAY_MS,
@@ -33,9 +37,27 @@ describe("catálogo de planes", () => {
         expect(PLAN_LIST).toHaveLength(3)
         expect(getPlanDefinition("FREE").priceClp).toBe(0)
         expect(getPlanDefinition("PRO").priceClp).toBe(9900)
-        expect(getPlanDefinition("AGENCY").priceClp).toBe(24900)
+        expect(getPlanDefinition("AGENCY").priceClp).toBe(4900)
         expect(isPlan("PRO")).toBe(true)
         expect(isPlan("ENTERPRISE")).toBe(false)
+    })
+
+    it("cobra Agency por asiento ocupado con un mínimo de uno", () => {
+        expect(isSeatBasedPlan("FREE")).toBe(false)
+        expect(isSeatBasedPlan("PRO")).toBe(false)
+        expect(isSeatBasedPlan("AGENCY")).toBe(true)
+        expect(getSeatPrice("AGENCY")).toBe(4900)
+        expect(getSeatPrice("PRO")).toBeNull()
+        expect(PLAN_DEFINITIONS.AGENCY.priceLabel).toContain("asiento")
+
+        expect(billableSeats(0)).toBe(1)
+        expect(billableSeats(-3)).toBe(1)
+        expect(billableSeats(3.9)).toBe(3)
+        expect(calculatePlanMonthlyPrice("AGENCY", 1)).toBe(4900)
+        expect(calculatePlanMonthlyPrice("AGENCY", 5)).toBe(24500)
+        expect(calculatePlanMonthlyPrice("AGENCY", 0)).toBe(4900)
+        expect(calculatePlanMonthlyPrice("PRO", 5)).toBe(9900)
+        expect(calculatePlanMonthlyPrice("FREE", 5)).toBe(0)
     })
 
     it("fija los límites comerciales acordados", () => {

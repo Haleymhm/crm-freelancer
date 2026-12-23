@@ -206,7 +206,12 @@ export async function POST(
                 const previous = await resolveWorkspaceSubscription(workspace.id)
                 const updated = await assignWorkspacePlan(
                     workspace.id,
-                    parsed.data.plan
+                    parsed.data.plan,
+                    {
+                        actorId: staff.userId,
+                        actorEmail: staff.email,
+                        metadata: { source: "admin_backoffice" },
+                    }
                 )
                 await audit(ADMIN_AUDIT_ACTIONS.PLAN_CHANGED, {
                     plan: updated.plan,

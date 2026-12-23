@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { UpgradeDialog } from "@/components/billing/upgrade-dialog"
 import { RESOURCE_META } from "@/lib/billing/entitlements"
 import { getPlanDefinition, type Plan } from "@/lib/billing/plans"
-import { cn } from "@/lib/utils"
+import { cn, formatCurrency } from "@/lib/utils"
 import type { BillingOverviewDTO } from "@/types/billing"
 
 function nextPlanFor(plan: Plan): Plan | undefined {
@@ -41,6 +41,12 @@ export function BillingUsageCard({ overview }: { overview: BillingOverviewDTO })
                         Workspace {overview.workspaceName} · Plan{" "}
                         <span className="font-medium text-foreground">{plan.name}</span>
                     </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                        {overview.billingUnit === "seat"
+                            ? `${overview.seats} asiento${overview.seats === 1 ? "" : "s"} × ${formatCurrency(plan.priceClp)} = ${formatCurrency(overview.monthlyPriceClp)} / mes + IVA 19%`
+                            : `${formatCurrency(overview.monthlyPriceClp)} / mes + IVA 19%`}
+                        {overview.grandfathered ? " · grandfathered" : ""}
+                    </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={overview.effectivePlan === "FREE" ? "outline" : "secondary"}>
@@ -62,6 +68,7 @@ export function BillingUsageCard({ overview }: { overview: BillingOverviewDTO })
                         <UpgradeDialog
                             currentPlan={overview.effectivePlan}
                             targetPlan={nextPlan}
+                            seats={overview.seats}
                             triggerLabel="Mejorar plan"
                             triggerSize="sm"
                         />
