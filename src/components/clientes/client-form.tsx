@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { useForm, Controller } from "react-hook-form"
+import { useForm, Controller, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -56,7 +56,6 @@ export function ClientForm({ open, onOpenChange, client, onSuccess }: ClientForm
         register,
         handleSubmit,
         control,
-        watch,
         reset,
         formState: { errors },
     } = useForm<ClientFormData>({
@@ -74,11 +73,17 @@ export function ClientForm({ open, onOpenChange, client, onSuccess }: ClientForm
         },
     })
 
-    const clientType = watch("type")
+    const clientType = useWatch({ control, name: "type" })
 
-    useEffect(() => {
+    const formSessionKey = `${open}:${client?.id ?? "new"}`
+    const [prevSessionKey, setPrevSessionKey] = useState(formSessionKey)
+    if (prevSessionKey !== formSessionKey) {
+        setPrevSessionKey(formSessionKey)
         setSubmitError(null)
         setLimitReached(null)
+    }
+
+    useEffect(() => {
         if (client) {
             reset({
                 type: client.type,
