@@ -10,6 +10,12 @@ export const E2E_SUSPENDABLE_USER = {
     name: "Usuario Suspendible E2E",
 } as const
 
+export const E2E_UNVERIFIED_USER = {
+    email: "e2e.unverified@example.invalid",
+    password: "E2E-Unverified-Password-2026!",
+    name: "Usuario Sin Verificar E2E",
+} as const
+
 export const E2E_STAFF_USER = {
     email: "e2e.admin@example.invalid",
     password: "E2E-Staff-Password-2026!",

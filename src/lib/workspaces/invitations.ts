@@ -194,6 +194,8 @@ export async function createInvitation({
             roleLabel: roleLabel(role),
             token,
             expiresAt,
+            senderUserId: actor.userId,
+            workspaceId: actor.workspaceId,
         })
     } catch (error) {
         console.error("invitation_email_failed", {
@@ -309,6 +311,8 @@ export async function resendInvitation({
             roleLabel: roleLabel(invitation.role),
             token,
             expiresAt,
+            senderUserId: actor.userId,
+            workspaceId: actor.workspaceId,
         })
     } catch (error) {
         console.error("invitation_resend_email_failed", {

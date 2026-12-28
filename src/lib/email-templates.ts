@@ -231,9 +231,9 @@ export function renderManualEmail(input: {
 export function renderTestEmail(): RenderedEmail {
     const rendered = layout({
         heading: "Prueba de configuración",
-        intro: "Si estás leyendo este correo, el envío SMTP desde el CRM funciona correctamente.",
+        intro: "Si estás leyendo este correo, el envío de correo desde el CRM funciona correctamente.",
         bodyHtml: `<p style="margin:0;font-size:14px;line-height:1.6;">No necesitas hacer nada más.</p>`,
-        bodyText: "Si estás leyendo este correo, el envío SMTP desde el CRM funciona correctamente.",
+        bodyText: "Si estás leyendo este correo, el envío de correo desde el CRM funciona correctamente.",
     })
     return { subject: `Prueba de correo — ${BRAND}`, ...rendered }
 }
@@ -289,6 +289,36 @@ export function renderWorkspaceInvitationEmail(input: {
         ].join("\n"),
     })
     return { subject: cleanSubject(`Invitación a ${input.workspaceName} — ${BRAND}`), ...rendered }
+}
+
+export function renderWelcomeEmail(input: {
+    name?: string | null
+    url: string
+}): RenderedEmail {
+    const greeting = input.name?.trim() || "de nuevo"
+    const bodyHtml = `
+        <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">Hola ${escapeHtml(greeting)},</p>
+        <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">Tu correo ya está verificado y tu cuenta de ${BRAND} está lista para usarse.</p>
+        <p style="margin:0 0 16px;font-size:14px;line-height:1.6;">Desde el CRM puedes gestionar clientes, cotizaciones, facturas y seguimiento de tus proyectos.</p>
+        <p style="margin:0 0 20px;">
+            <a href="${escapeHtml(input.url)}" style="display:inline-block;background-color:#111827;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;font-size:14px;font-weight:bold;">Ir al CRM</a>
+        </p>
+        <p style="margin:0;font-size:12px;color:#6b7280;word-break:break-all;">${escapeHtml(input.url)}</p>
+    `
+    const rendered = layout({
+        heading: `Bienvenido a ${BRAND}`,
+        intro: "Tu cuenta está activa. Esto es lo que puedes hacer ahora.",
+        bodyHtml,
+        bodyText: [
+            `Hola ${input.name?.trim() || "de nuevo"},`,
+            "",
+            `Tu correo ya está verificado y tu cuenta de ${BRAND} está lista para usarse.`,
+            "Desde el CRM puedes gestionar clientes, cotizaciones, facturas y seguimiento de tus proyectos.",
+            "",
+            `Entra al CRM: ${input.url}`,
+        ].join("\n"),
+    })
+    return { subject: `Bienvenido a ${BRAND}`, ...rendered }
 }
 
 export function renderPasswordResetEmail(input: {

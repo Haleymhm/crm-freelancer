@@ -1,6 +1,6 @@
 # Roadmap SaaS — CRM Freelancer
 
-> **Estado:** en implementación — Fases 3, 6 y 7 (incluida 7.4) completadas; Fases 1, 2, 4, 5, 8 y 9 pendientes (28-dic-2026)
+> **Estado:** en implementación — Fases 3, 6 y 7 (incluida 7.4) completadas; Fase 2 implementada en código (pendiente configurar dominio/Resend y verificar entrega real en producción); Fases 1, 4, 5, 8 y 9 pendientes (28-dic-2026)
 > **Última actualización:** 28 de diciembre de 2026
 > **Estrategia:** llegar a ingresos recurrentes con un MVP mono-usuario y añadir equipos/workspaces después.
 > **Documentos relacionados:** [`PRD.md`](PRD.md), [`REVISION.md`](REVISION.md), [`README.md`](README.md)
@@ -9,7 +9,7 @@
 
 ## 1. Resumen ejecutivo
 
-El CRM ya tiene la base técnica de un SaaS y las Fases 3, 6 y 7 están completas: registro, autenticación, aislamiento de datos por `Workspace` (con flag `WORKSPACES`), planes y cuotas, administración, equipos, rate limiting, correo, PDFs, reportes, CI y pruebas E2E. Lo que falta para operar como SaaS de pago es la capa de negocio y operación pendiente: **despliegue productivo, correo transaccional, cobro recurrente, onboarding y cumplimiento**.
+El CRM ya tiene la base técnica de un SaaS: registro, autenticación con verificación obligatoria en producción, correo transaccional abstraído (`resend`/`smtp`/`mock`), aislamiento de datos por `Workspace` (con flag `WORKSPACES`), planes y cuotas, administración, equipos, rate limiting, PDFs, reportes, CI y pruebas E2E. Las Fases 3, 6 y 7 están completas y la Fase 2 está implementada en código (falta configurar el dominio en Resend y validar la entrega real). Lo que falta para operar como SaaS de pago es la capa de negocio y operación pendiente: **despliegue productivo, cobro recurrente, onboarding y cumplimiento**.
 
 La ruta propuesta evita un “big bang”. Cada fase:
 
@@ -167,6 +167,8 @@ Reglas comerciales:
 
 ### Fase 2 — Correo transaccional confiable
 
+**Estado:** implementada en código (28-dic-2026); pendiente configurar el dominio verificado en Resend y validar la entrega real en producción.
+
 **Duración:** 1 semana
 **Valor:** la verificación de cuenta, el reset de contraseña y el envío de cotizaciones/facturas llegan de forma confiable y sin el límite de Gmail.
 
@@ -180,6 +182,17 @@ Reglas comerciales:
 6. Manejar rebotes y quejas (webhook del proveedor) y registrar el estado del envío.
 7. Mantener el modo mock para E2E y desarrollo.
 8. Pruebas: selección de proveedor, permisos, plantillas y flujo de reenvío.
+
+#### Resultados y verificación
+
+- `src/lib/email/` separa configuración/selección de proveedor, envío (`resend`, `smtp`, `mock`), tipos de cuota, seguimiento y firma de webhook; `EMAIL_TRANSPORT` selecciona el proveedor y `EMAIL_FROM` fija el remitente del dominio.
+- Resend usa la API REST con `from`, `to`, `subject`, `html`, `text`, `reply_to` y adjuntos base64. El `replyTo` de cotizaciones, facturas y correos manuales es el email del usuario autenticado.
+- `EmailSend` se amplió con `status` (`EmailSendStatus`), `provider`, `providerMessageId` único, `subject`, `error`, último evento y marcas de entrega/rebote/queja (migración `20261228120000_fase2_email_transaccional`). Solo los envíos facturables (`quote`, `invoice`, `manual`, `test`) consumen cuota; autenticación e invitaciones se registran sin descontar cupo.
+- `POST /api/webhooks/resend` valida la firma Svix con ventana de tiempo y actualiza estados de forma idempotente; un `messageId` desconocido, un evento repetido o uno fuera de orden no rompe el webhook.
+- Verificación obligatoria en producción por defecto (`REQUIRE_EMAIL_VERIFICATION=false` solo como escape explícito), reenvío en `POST /api/auth/reenviar-verificacion` con rate limit por IP y por correo, UI en login/verificación y plantilla de bienvenida best-effort.
+- Transporte `mock` habilitado para desarrollo/tests y E2E (`E2E=true` + `EMAIL_TRANSPORT=mock`), sin depender de `GMAIL_APP_PASSWORD`.
+- Pruebas: selección de proveedor, permisos, envío Resend con `replyTo`/adjuntos, plantillas, firma y transiciones del webhook, seguimiento de envíos y flujo de reenvío; E2E de login sin verificar y reenvío. Suite: 223 pruebas unitarias y 27 E2E en `crm_e2e`, más `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`.
+- Pendiente de aceptación en producción: publicar SPF/DKIM/DMARC, configurar `RESEND_API_KEY`/`RESEND_WEBHOOK_SECRET`/`EMAIL_FROM` reales y comprobar la entrega a Gmail, Outlook y un dominio corporativo.
 
 #### Criterios de aceptación
 
@@ -643,14 +656,14 @@ Objetivo: que un workspace deje de ser personal y pueda compartirse con un equip
 3. ¿Proveedor de DTE?
 4. ¿Descuento anual y porcentaje?
 5. ¿Registro abierto o lista de espera durante la beta?
-6. ¿Se mantiene Gmail SMTP como fallback de desarrollo?
+6. ¿Se mantiene Gmail SMTP como fallback de desarrollo? Resuelto en la Fase 2: sigue disponible solo como `EMAIL_TRANSPORT="smtp"` legado sin `EMAIL_FROM`; el modo por defecto de producción es Resend.
 7. ¿Se ofrece SSO/SAML en algún plan? Recomendación: no antes de la fase 9.
 
 ---
 
 ## 10. Definition of Done por fase
 
-> **Nota de estado (28-dic-2026):** las Fases 3, 6 y 7 completaron su alcance funcional y de pruebas, pero los requisitos transversales de staging con copia de producción, observabilidad, `BILLING_ENFORCEMENT`/`NEW_EMAIL_PROVIDER` y runbook de deploy/rollback dependen de la Fase 1 y siguen pendientes. El único feature flag implementado es `WORKSPACES`.
+> **Nota de estado (28-dic-2026):** las Fases 3, 6 y 7 completaron su alcance funcional y de pruebas, y la Fase 2 está implementada en código con `EMAIL_TRANSPORT` como selector de proveedor (no es un feature flag de despliegue). Los requisitos transversales de staging con copia de producción, observabilidad, `BILLING_ENFORCEMENT` y runbook de deploy/rollback dependen de la Fase 1 y siguen pendientes. El único feature flag implementado es `WORKSPACES`; `EMAIL_TRANSPORT` permite volver a `smtp` o `mock` (solo E2E) sin cambiar código.
 
 Una fase no se cierra hasta que cumple:
 

@@ -10,6 +10,7 @@ import {
     type UsageResource,
 } from "@/lib/billing/entitlements"
 import { resolveWorkspaceSubscription } from "@/lib/billing/subscription"
+import { QUOTA_EMAIL_KINDS } from "@/lib/email/kinds"
 import {
     calculatePlanMonthlyPrice,
     getPlanDefinition,
@@ -46,7 +47,11 @@ export async function getUsageCount(
             return prisma.product.count({ where: { workspaceId } })
         case "emails":
             return prisma.emailSend.count({
-                where: { workspaceId, createdAt: monthWindow },
+                where: {
+                    workspaceId,
+                    kind: { in: [...QUOTA_EMAIL_KINDS] },
+                    createdAt: monthWindow,
+                },
             })
         case "exports":
             return prisma.usageEvent.count({

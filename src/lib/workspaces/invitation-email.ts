@@ -1,5 +1,5 @@
 import "server-only"
-import { getAppUrl, isEmailConfigured, sendEmail } from "@/lib/email"
+import { getAppUrl, isEmailConfigured, sendTrackedEmail } from "@/lib/email"
 import { renderWorkspaceInvitationEmail } from "@/lib/email-templates"
 
 export interface InvitationEmailInput {
@@ -9,6 +9,9 @@ export interface InvitationEmailInput {
     roleLabel: string
     token: string
     expiresAt: Date
+    /** Usuario que realiza la invitación, para trazarlo en email_sends. */
+    senderUserId: string
+    workspaceId: string
 }
 
 /** Enlace público de aceptación. El token en claro solo viaja en el correo. */
@@ -17,8 +20,9 @@ export function invitationUrl(token: string): string {
 }
 
 /**
- * Envía la invitación. Devuelve false si SMTP no está configurado; el servicio
- * de invitaciones revierte la fila para no dejar invitaciones sin entregar.
+ * Envía la invitación. Devuelve false si el transporte no está configurado; el
+ * servicio de invitaciones revierte la fila para no dejar invitaciones sin
+ * entregar.
  */
 export async function sendWorkspaceInvitationEmail(
     input: InvitationEmailInput
@@ -33,7 +37,10 @@ export async function sendWorkspaceInvitationEmail(
         expiresAt: input.expiresAt,
     })
 
-    await sendEmail({
+    await sendTrackedEmail({
+        userId: input.senderUserId,
+        workspaceId: input.workspaceId,
+        kind: "invitation",
         to: input.to,
         subject: rendered.subject,
         html: rendered.html,

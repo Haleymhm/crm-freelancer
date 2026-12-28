@@ -10,7 +10,7 @@ import {
     EmailDeliveryError,
     canSendFromAccount,
     isEmailConfigured,
-    sendEmail,
+    sendTrackedEmail,
 } from "@/lib/email"
 import { renderInvoiceEmail } from "@/lib/email-templates"
 import { renderInvoicePdf } from "@/lib/pdf"
@@ -178,7 +178,11 @@ export async function POST(
             },
         })
 
-        const messageId = await sendEmail({
+        const { messageId } = await sendTrackedEmail({
+            userId,
+            workspaceId: scope.workspaceId,
+            kind: "invoice",
+            emailSendId: quota.emailSendId,
             to: recipient.data,
             subject,
             html: rendered.html,

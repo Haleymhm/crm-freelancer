@@ -7,7 +7,7 @@ import {
     EmailDeliveryError,
     canSendFromAccount,
     isEmailConfigured,
-    sendEmail,
+    sendTrackedEmail,
     verifyEmailConnection,
 } from "@/lib/email"
 import {
@@ -54,6 +54,10 @@ export async function POST(request: NextRequest) {
             )
         }
 
+        // Validar la conexión antes de consumir cupo evita descontar cuota
+        // cuando el proveedor está mal configurado.
+        await verifyEmailConnection()
+
         const quota = await consumeEmailQuota(
             session.user.id,
             "test",
@@ -69,14 +73,17 @@ export async function POST(request: NextRequest) {
                 { status: 429 }
             )
         }
-
-        await verifyEmailConnection()
         const rendered = renderTestEmail()
-        const messageId = await sendEmail({
+        const { messageId } = await sendTrackedEmail({
+            userId: session.user.id,
+            workspaceId: scope.workspaceId,
+            kind: "test",
+            emailSendId: quota.emailSendId,
             to: session.user.email,
             subject: rendered.subject,
             html: rendered.html,
             text: rendered.text,
+            replyTo: session.user.email,
         })
 
         return NextResponse.json({ ok: true, messageId })

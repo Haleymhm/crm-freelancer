@@ -15,7 +15,7 @@ import { safeCallbackUrl } from "@/lib/safe-redirect"
 
 function getNotice(params: URLSearchParams): string {
     if (params.get("registered") === "true") {
-        return "Cuenta creada. Si el correo está configurado, recibirás un enlace de verificación."
+        return "Cuenta creada. Revisa tu correo para verificar tu cuenta antes de iniciar sesión."
     }
     if (params.get("verified") === "true") {
         return "Correo verificado correctamente. Ya puedes iniciar sesión."
@@ -30,6 +30,8 @@ function LoginContent() {
     const router = useRouter()
     const searchParams = useSearchParams()
     const [error, setError] = useState("")
+    const [unverified, setUnverified] = useState(false)
+    const [attemptedEmail, setAttemptedEmail] = useState("")
     const [loading, setLoading] = useState(false)
 
     const notice = getNotice(searchParams)
@@ -50,6 +52,8 @@ function LoginContent() {
 
     const onSubmit = async (data: LoginFormData) => {
         setError("")
+        setUnverified(false)
+        setAttemptedEmail(data.email)
         setLoading(true)
 
         try {
@@ -60,7 +64,11 @@ function LoginContent() {
             })
 
             if (result?.error) {
-                setError("Credenciales incorrectas")
+                if (result.code === "email_not_verified") {
+                    setUnverified(true)
+                } else {
+                    setError("Credenciales incorrectas")
+                }
             } else {
                 router.push(callbackUrl)
                 router.refresh()
@@ -144,6 +152,20 @@ function LoginContent() {
                                 caso.
                             </div>
                         )}
+                        {unverified && (
+                            <div
+                                role="alert"
+                                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                            >
+                                <p>Debes verificar tu correo electrónico antes de iniciar sesión.</p>
+                                <Link
+                                    href={`/reenviar-verificacion?email=${encodeURIComponent(attemptedEmail)}`}
+                                    className="mt-1 inline-block font-medium text-primary underline"
+                                >
+                                    Reenviar correo de verificación
+                                </Link>
+                            </div>
+                        )}
                         {error && (
                             <div className="text-sm text-red-500 text-left">
                                 {error}
@@ -153,6 +175,14 @@ function LoginContent() {
                             {loading ? "Iniciando sesión..." : "Iniciar Sesión"}
                         </Button>
                     </form>
+                    <div className="mt-2 text-center text-sm">
+                        <Link
+                            href="/reenviar-verificacion"
+                            className="text-muted-foreground hover:text-primary hover:underline"
+                        >
+                            ¿No recibiste el correo de verificación?
+                        </Link>
+                    </div>
                     <div className="mt-4 text-center text-sm">
                         ¿No tienes una cuenta?{" "}
                         <Link

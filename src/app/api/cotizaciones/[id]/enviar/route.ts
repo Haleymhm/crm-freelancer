@@ -10,7 +10,7 @@ import {
     EmailDeliveryError,
     canSendFromAccount,
     isEmailConfigured,
-    sendEmail,
+    sendTrackedEmail,
 } from "@/lib/email"
 import { renderQuoteEmail } from "@/lib/email-templates"
 import { renderQuotePdf } from "@/lib/pdf"
@@ -178,7 +178,11 @@ export async function POST(
             },
         })
 
-        const messageId = await sendEmail({
+        const { messageId } = await sendTrackedEmail({
+            userId,
+            workspaceId: scope.workspaceId,
+            kind: "quote",
+            emailSendId: quota.emailSendId,
             to: recipient.data,
             subject,
             html: rendered.html,

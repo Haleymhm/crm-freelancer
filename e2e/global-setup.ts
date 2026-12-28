@@ -17,6 +17,7 @@ import {
     E2E_TEAM_INVITEE,
     E2E_TEAM_OWNER,
     E2E_TEST_USER,
+    E2E_UNVERIFIED_USER,
 } from "./test-data"
 
 function requireDatabaseUrl(): string {
@@ -128,6 +129,7 @@ export default async function globalSetup(): Promise<void> {
             E2E_TEAM_OWNER.email,
             E2E_TEAM_INVITEE.email,
             E2E_BILLING_USER.email,
+            E2E_UNVERIFIED_USER.email,
         ]
         await prisma.adminAuditLog.deleteMany({
             where: { actorEmail: { in: e2eEmails } },
@@ -155,12 +157,22 @@ export default async function globalSetup(): Promise<void> {
         const staffWorkspaceId = await ensurePersonalWorkspace(prisma, staff)
         await setWorkspacePlan(prisma, staffWorkspaceId, "PRO")
 
+        const unverifiedPassword = await bcrypt.hash(E2E_UNVERIFIED_USER.password, 12)
+        await prisma.user.create({
+            data: {
+                email: E2E_UNVERIFIED_USER.email,
+                password: unverifiedPassword,
+                name: E2E_UNVERIFIED_USER.name,
+            },
+        })
+
         const suspendablePassword = await bcrypt.hash(E2E_SUSPENDABLE_USER.password, 12)
         const suspendable = await prisma.user.create({
             data: {
                 email: E2E_SUSPENDABLE_USER.email,
                 password: suspendablePassword,
                 name: E2E_SUSPENDABLE_USER.name,
+                emailVerified: new Date(),
             },
         })
         const suspendableWorkspaceId = await ensurePersonalWorkspace(prisma, suspendable)

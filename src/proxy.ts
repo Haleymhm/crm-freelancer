@@ -46,7 +46,8 @@ export default auth((req) => {
         isAuthPage ||
         pathname === "/recuperar" ||
         pathname === "/restablecer" ||
-        pathname === "/verificar-email"
+        pathname === "/verificar-email" ||
+        pathname === "/reenviar-verificacion"
 
     // El staff solo tiene funciones de administración: cualquier intento de
     // abrir el CRM o una página de cuenta vuelve al backoffice.
@@ -87,6 +88,6 @@ export const config = {
     // Las APIs de auth, admin, health y registro se excluyen del bloqueo de
     // staff; el resto de /api pasa por el proxy para responder 403 a STAFF.
     matcher: [
-        "/((?!api/(?:auth|admin|health|registro)(?:/|$)|_next/static|_next/image|favicon.ico|login-bg.jpg).*)",
+        "/((?!api/(?:auth|admin|health|registro|webhooks)(?:/|$)|_next/static|_next/image|favicon.ico|login-bg.jpg).*)",
     ],
 }
