@@ -86,6 +86,9 @@ const AUDIT_LABELS: Record<string, string> = {
     MEMBER_ROLE_CHANGED: "Rol actualizado",
     MEMBER_REMOVED: "Miembro expulsado",
     OWNERSHIP_TRANSFERRED: "Propiedad transferida",
+    EMAIL_CONFIG_UPDATED: "Correo del workspace actualizado",
+    EMAIL_CONFIG_TESTED: "Prueba de correo del workspace",
+    EMAIL_CONFIG_REMOVED: "Correo propio eliminado",
 }
 
 function auditDetail(entry: WorkspaceAuditDTO): string | null {
@@ -103,6 +106,14 @@ function auditDetail(entry: WorkspaceAuditDTO): string | null {
         const previous = typeof meta.previousOwner === "string" ? meta.previousOwner : null
         const next = typeof meta.newOwner === "string" ? meta.newOwner : null
         if (previous && next) return `${previous} → ${next}`
+    }
+    if (entry.action.startsWith("EMAIL_CONFIG_")) {
+        const provider = typeof meta.provider === "string" ? meta.provider : null
+        if (entry.action === "EMAIL_CONFIG_TESTED") {
+            const success = meta.success === true ? "exitosa" : "fallida"
+            return provider ? `${provider} · prueba ${success}` : `Prueba ${success}`
+        }
+        return provider
     }
     if (isWorkspaceRole(meta.role)) {
         return roleLabel(meta.role)

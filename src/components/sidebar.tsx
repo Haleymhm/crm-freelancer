@@ -21,6 +21,7 @@ import {
     ShieldCheck,
     UsersRound,
     CreditCard,
+    Settings,
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import { Button } from "@/components/ui/button"
@@ -42,6 +43,7 @@ const menuIcons: Record<NavigationIcon, typeof LayoutDashboard> = {
     reports: BarChart3,
     pricing: CreditCard,
     team: UsersRound,
+    emailSettings: Settings,
     admin: ShieldCheck,
 }
 
@@ -62,6 +64,7 @@ interface SidebarProps {
     workspaces?: WorkspaceOption[]
     activeWorkspaceId?: string | null
     workspaceLocked?: boolean
+    workspaceRole?: "OWNER" | "ADMIN" | "MEMBER" | null
 }
 
 function WorkspaceSwitcher({
@@ -137,6 +140,7 @@ export function Sidebar({
     workspaces = [],
     activeWorkspaceId = null,
     workspaceLocked = false,
+    workspaceRole = null,
 }: SidebarProps) {
     const pathname = usePathname()
     const [collapsed, setCollapsed] = useState(false)
@@ -144,7 +148,7 @@ export function Sidebar({
 
     const isStaff = role === "STAFF"
     const brandHref = isStaff ? "/admin" : "/"
-    const items = getMenuItemsForRole(role)
+    const items = getMenuItemsForRole(role, workspaceRole)
 
     // Cerrar el drawer móvil al pulsar Escape o navegar por historial
     useEffect(() => {

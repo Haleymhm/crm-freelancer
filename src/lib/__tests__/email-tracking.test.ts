@@ -14,6 +14,9 @@ vi.mock("@/lib/prisma", () => ({
             update: mocks.update,
             findUnique: mocks.findUnique,
         },
+        workspaceEmailConfig: {
+            findUnique: vi.fn().mockResolvedValue(null),
+        },
     },
 }))
 

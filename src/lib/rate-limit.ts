@@ -311,3 +311,15 @@ export const verificationResendLimiter = new SlidingWindowLimiter(
 // Gestión de equipo e invitaciones por workspace
 export const invitationLimiter = new SlidingWindowLimiter(20, 3600, "invitation")
 export const teamLimiter = new SlidingWindowLimiter(60, 3600, "team")
+
+// Configuración de correo por workspace
+export const workspaceEmailConfigLimiter = new SlidingWindowLimiter(
+    30,
+    3600,
+    "workspace-email-config"
+)
+export const workspaceEmailTestLimiter = new SlidingWindowLimiter(
+    5,
+    3600,
+    "workspace-email-test"
+)

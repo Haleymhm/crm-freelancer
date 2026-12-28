@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — CRM Freelancer
 
 > **Última actualización:** 28 de diciembre de 2026.
-> Este documento describe el producto tal como está implementado en `develop`; están completados el catálogo de productos y servicios (numeración histórica “Fase 4”, distinta de la Fase 4 actual del roadmap: Stripe + DTE), la Fase 2 (correo transaccional confiable, implementada en código con verificación de entrega real pendiente de dominio/Resend en producción), las fases 3 (planes, cuotas y entitlements), 6 (administración y antiabuso), 7 (workspaces y equipos, incluido 7.4 billing por workspace) y los E2E con Playwright (R-37). Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md) y [`SAAS_ROADMAP.md`](SAAS_ROADMAP.md).
+> Este documento describe el producto tal como está implementado en `develop`; están completados el catálogo de productos y servicios (numeración histórica “Fase 4”, distinta de la Fase 4 actual del roadmap: Stripe + DTE), la Fase 2 (correo transaccional confiable, implementada en código con verificación de entrega real pendiente de dominio/Resend en producción) y su extensión de correo propio por workspace (7.5), las fases 3 (planes, cuotas y entitlements), 6 (administración y antiabuso), 7 (workspaces y equipos, incluido 7.4 billing por workspace) y los E2E con Playwright (R-37). Para el historial de hallazgos y el roadmap, ver [`REVISION.md`](REVISION.md) y [`SAAS_ROADMAP.md`](SAAS_ROADMAP.md).
 
 ## 1. Resumen
 
@@ -15,7 +15,7 @@ CRM minimalista en español para freelancers, agencias pequeñas y negocios de s
 - **Autenticación:** Auth.js v5 (beta) con estrategia JWT y credenciales (bcrypt).
 - **UI:** dnd-kit para el Kanban, React Hook Form + Zod para formularios, Recharts para reportes.
 - **Documentos:** PDF generado en servidor con `@react-pdf/renderer`.
-- **Correo:** transporte abstraído en `src/lib/email/` con `resend` (API REST, recomendado en producción), `smtp` (Nodemailer, con compatibilidad legada Gmail) y `mock` (desarrollo/E2E), seleccionado por `EMAIL_TRANSPORT`; remitente del dominio del producto vía `EMAIL_FROM` y webhook de Resend firmado con Svix.
+- **Correo:** transporte abstraído en `src/lib/email/` con `resend` (API REST, recomendado en producción), `smtp` (Nodemailer, con compatibilidad legada Gmail) y `mock` (desarrollo/E2E), seleccionado por `EMAIL_TRANSPORT`; remitente del dominio del producto vía `EMAIL_FROM` y webhook de Resend firmado con Svix. Cada workspace puede configurar su propio proveedor (Resend, Gmail SMTP o SMTP genérico) con credenciales cifradas AES-256-GCM mediante `EMAIL_CONFIG_ENCRYPTION_KEY` y fallback a la configuración de plataforma.
 - **Planes y cuotas:** catálogo `FREE`/`PRO`/`AGENCY` en `src/lib/billing/plans.ts`, reglas puras en `entitlements.ts`, suscripción por workspace e historial en `subscription_events` (sin Stripe hasta la Fase 4 del roadmap: Stripe + DTE).
 - **Moneda:** peso chileno (CLP) sin decimales, con formato `es-CL` y redondeo a pesos enteros en cliente y servidor.
 - **Pruebas:** Vitest 5 para lógica unitaria e integración, y Playwright 1.66 (Chromium) para E2E contra la aplicación real.
@@ -27,7 +27,7 @@ Las entidades de negocio pertenecen a un `Workspace` (tenant activo) y conservan
 - **User:** cuenta del freelancer. Incluye `emailVerified`, `tokenVersion` (revocación de sesiones) y estado de suspensión.
 - **Workspace / Membership / Invitation:** workspace con `name` y `slug` único; membership con rol `OWNER`, `ADMIN` o `MEMBER`; invitación con hash SHA-256 del token, caducidad de 7 días y trazabilidad de aceptación/revocación.
 - **Subscription / SubscriptionEvent:** una suscripción por workspace (plan, estado `ACTIVE`/`TRIALING`/`PAST_DUE`/`CANCELED`, trial y periodo) e historial inmutable de plan, estado y asientos con actor y metadatos.
-- **UsageEvent / EmailSend / WorkspaceAuditLog / AdminAuditLog:** consumo mensual de exportaciones, envíos de correo por workspace (solo los tipos facturables cuentan para cuota) y auditoría de composición del workspace y del backoffice de staff. `EmailSend` registra proveedor, `providerMessageId` único, asunto, estado de entrega (`PENDING`, `SENT`, `DELIVERED`, `DELAYED`, `BOUNCED`, `COMPLAINED`, `FAILED`), último evento y marcas de entrega/rebote/queja.
+- **UsageEvent / EmailSend / WorkspaceEmailConfig / WorkspaceAuditLog / AdminAuditLog:** consumo mensual de exportaciones, envíos de correo por workspace (solo los tipos facturables cuentan para cuota) y auditoría de composición del workspace y del backoffice de staff. `EmailSend` registra proveedor, `providerMessageId` único, asunto, estado de entrega (`PENDING`, `SENT`, `DELIVERED`, `DELAYED`, `BOUNCED`, `COMPLAINED`, `FAILED`), último evento, marcas de entrega/rebote/queja, origen (`configSource` `PLATFORM`/`WORKSPACE`), `emailConfigId` y `fromEmail`. `WorkspaceEmailConfig` guarda como máximo una configuración de correo propia por workspace: proveedor (`RESEND`, `GMAIL_SMTP`, `SMTP`), remitente, `replyTo`, estado de verificación/último error y secretos cifrados (`resendApiKeyEncrypted`, `resendWebhookSecretEncrypted`, `smtpPasswordEncrypted`), nunca en claro.
 - **Client:** cliente unificado para **personas y empresas** (`type`, `name`, `taxId`, email, teléfono, contacto, web, dirección y notas). No existen entidades separadas de “Company” y “Contact”.
 - **Deal:** oportunidad del pipeline con valor, etapa, cliente opcional, descripción y fecha estimada de cierre.
 - **Quote:** cotización asociada a un deal, con ítems JSON, subtotal, impuesto, `taxRate`, total, estado y fecha de envío.
@@ -88,7 +88,8 @@ Las entidades de negocio pertenecen a un `Workspace` (tenant activo) y conservan
 - Remitente del dominio del producto (`EMAIL_FROM`) y `replyTo` con el email del usuario autenticado.
 - Con dominio propio/Resend puede enviar cualquier usuario autenticado salvo que `EMAIL_ALLOWED_USERS` defina una allowlist; el SMTP legado de Gmail sin `EMAIL_FROM` sigue restringido a `GMAIL_USER` y `mock` siempre permite.
 - Plantillas completas: verificación, reset, bienvenida, invitación, cotización, factura, manual y prueba.
-- `POST /api/webhooks/resend` verifica la firma Svix y actualiza de forma idempotente entregas, rebotes, quejas y fallos sin romper el flujo si el envío es desconocido o el evento se repite.
+- Correo propio por workspace: `OWNER` y `ADMIN` gestionan `/ajustes/correo` y `GET/PUT/DELETE /api/ajustes/correo` + `POST /api/ajustes/correo/test`; `MEMBER` recibe `403` y una sesión impersonada no puede modificar ni probar. Los correos de negocio (`quote`, `invoice`, `manual`, `test`, `invitation`) usan la configuración activa del workspace o la de plataforma si no existe, sin fallback silencioso si falla; los de autenticación (`auth_verification`, `auth_password_reset`, `auth_welcome`) siempre usan la plataforma. La configuración SMTP valida hosts públicos, IPs no privadas/reservadas, puertos permitidos y TLS en cada conexión (SSRF). Los cambios, pruebas y bajas quedan auditados sin secretos.
+- `POST /api/webhooks/resend` (plataforma) y `POST /api/webhooks/resend/[configId]` (Resend propio) verifican la firma Svix y actualizan de forma idempotente entregas, rebotes, quejas y fallos sin romper el flujo si el envío es desconocido o el evento se repite; el webhook por configuración solo afecta envíos de su workspace/configuración.
 
 ### 4.8 Productos — catálogo sin stock (completado)
 
@@ -133,7 +134,7 @@ Las entidades de negocio pertenecen a un `Workspace` (tenant activo) y conservan
 - Protección CSRF por origen, CSP con nonce por petición y cabeceras de seguridad.
 - Cookies `HttpOnly`, `SameSite=Lax` y `Secure`/prefijo `__Host-` en producción.
 - `Cache-Control: no-store` en respuestas autenticadas.
-- Pruebas unitarias con Vitest (223 pruebas) y E2E con Playwright (27 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
+- Pruebas unitarias con Vitest (294 pruebas) y E2E con Playwright (32 pruebas) en CI, además de `tsc`, ESLint y auditoría de dependencias.
 - La suite E2E usa una base de datos aislada (`E2E_DATABASE_URL` obligatoria), transporte simulado solo con `E2E=true` + `EMAIL_TRANSPORT=mock`, guarda captura/vídeo/trace en fallo y corre en un job de CI separado con PostgreSQL 16. Incluye login sin verificar y reenvío, límites 402 en API, aviso de exportación en UI y asignación manual de plan con historial.
 - Healthcheck `/api/health` y logs estructurados en JSON.
 
@@ -143,5 +144,5 @@ Las entidades de negocio pertenecen a un `Workspace` (tenant activo) y conservan
 - El rate limiting distribuido requiere configurar Redis/Upstash; sin ello usa memoria del proceso.
 - Los ítems de cotización/factura se guardan como JSON (con `productId` opcional desde la incorporación del catálogo de productos), lo que limita los reportes agregados por producto; normalizar las líneas queda como mejora futura.
 - No hay adjuntos de archivos en deals/clientes ni integración con pasarelas de pago: la asignación de planes es manual (backoffice/CLI) hasta la Fase 4 del roadmap (Stripe y DTE).
-- La Fase 2 quedó implementada en código; para aceptación final en producción falta configurar el dominio verificado en Resend (SPF, DKIM, DMARC), el webhook y validar la entrega real a Gmail, Outlook y dominios corporativos. El SMTP legado de Gmail queda solo como fallback explícito.
+- La Fase 2 y el correo propio por workspace quedaron implementados en código; para aceptación final en producción falta configurar el dominio verificado en Resend de plataforma (SPF, DKIM, DMARC), su webhook, `EMAIL_CONFIG_ENCRYPTION_KEY` y validar la entrega real a Gmail, Outlook y dominios corporativos, además del flujo SMTP/Resend de un workspace con credenciales reales. El SMTP legado de Gmail queda solo como fallback explícito.
 - Roadmap de conversión a SaaS por fases: [`SAAS_ROADMAP.md`](SAAS_ROADMAP.md).

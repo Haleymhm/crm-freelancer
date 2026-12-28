@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
     STAFF_MENU_ITEMS,
     USER_MENU_ITEMS,
+    WORKSPACE_EMAIL_MENU_ITEM,
     canStaffCallApi,
     getMenuItemsForRole,
     isAdminPagePath,
@@ -24,6 +25,18 @@ describe("navegación por rol", () => {
             "/equipo",
         ])
         expect(items.some((item) => item.href === "/admin")).toBe(false)
+    })
+
+    it("solo OWNER y ADMIN ven el acceso a la configuración de correo del workspace", () => {
+        const ownerItems = getMenuItemsForRole("USER", "OWNER")
+        const adminItems = getMenuItemsForRole("USER", "ADMIN")
+        expect(ownerItems).toContainEqual(WORKSPACE_EMAIL_MENU_ITEM)
+        expect(adminItems).toContainEqual(WORKSPACE_EMAIL_MENU_ITEM)
+        expect(WORKSPACE_EMAIL_MENU_ITEM.href).toBe("/ajustes/correo")
+
+        expect(getMenuItemsForRole("USER", "MEMBER")).toEqual([...USER_MENU_ITEMS])
+        expect(getMenuItemsForRole("USER", null)).toEqual([...USER_MENU_ITEMS])
+        expect(getMenuItemsForRole("STAFF", "OWNER")).toEqual([...STAFF_MENU_ITEMS])
     })
 
     it("el menú STAFF contiene solo Administración", () => {

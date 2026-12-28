@@ -74,6 +74,7 @@ model Workspace {
     subscription      Subscription?
     subscriptionEvents SubscriptionEvent[]
     emailSends        EmailSend[]
+    emailConfig       WorkspaceEmailConfig?
     usageEvents       UsageEvent[]
 
     @@map("workspaces")
@@ -544,33 +545,86 @@ enum EmailSendStatus {
     FAILED
 }
 
+// Proveedor de correo configurado por un workspace.
+enum WorkspaceEmailProvider {
+    RESEND
+    GMAIL_SMTP
+    SMTP
+}
+
+// Origen de la configuración usada en un envío.
+enum EmailConfigSource {
+    PLATFORM
+    WORKSPACE
+}
+
+// Configuración de correo propia de un workspace (máximo una por workspace).
+// Los secretos se guardan cifrados con AES-256-GCM y nunca en claro.
+model WorkspaceEmailConfig {
+    id                           String                 @id @default(uuid())
+    workspaceId                  String                 @unique
+    provider                     WorkspaceEmailProvider
+    fromEmail                    String
+    fromName                     String?
+    replyTo                      String?
+
+    resendApiKeyEncrypted        String?
+    resendWebhookSecretEncrypted String?
+
+    smtpHost                     String?
+    smtpPort                     Int?
+    smtpSecure                   Boolean                @default(true)
+    smtpUser                     String?
+    smtpPasswordEncrypted        String?
+
+    enabled                      Boolean                @default(true)
+    lastVerifiedAt               DateTime?
+    lastError                    String?
+    lastErrorAt                  DateTime?
+
+    createdById                  String
+    updatedById                  String
+    createdAt                    DateTime               @default(now())
+    updatedAt                    DateTime               @updatedAt
+
+    workspace  Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    emailSends EmailSend[]
+
+    @@map("workspace_email_configs")
+}
+
 // Registro de envíos de correo: cuota/antiabuso y seguimiento del estado de
 // entrega (rebotes y quejas incluidos) por messageId del proveedor.
 model EmailSend {
-    id                String           @id @default(uuid())
+    id                String             @id @default(uuid())
     userId            String
     workspaceId       String?
     kind              String
     recipient         String
     subject           String?
     provider          String?
-    providerMessageId String?          @unique
-    status            EmailSendStatus  @default(PENDING)
+    providerMessageId String?            @unique
+    status            EmailSendStatus    @default(PENDING)
     error             String?
+    configSource      EmailConfigSource  @default(PLATFORM)
+    emailConfigId     String?
+    fromEmail         String?
     lastEventType     String?
     deliveredAt       DateTime?
     bouncedAt         DateTime?
     complainedAt      DateTime?
     lastEventAt       DateTime?
-    createdAt         DateTime         @default(now())
-    updatedAt         DateTime         @updatedAt
+    createdAt         DateTime           @default(now())
+    updatedAt         DateTime           @updatedAt
 
-    user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-    workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+    workspace   Workspace?             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+    emailConfig WorkspaceEmailConfig?  @relation(fields: [emailConfigId], references: [id], onDelete: SetNull)
 
     @@index([userId, createdAt])
     @@index([workspaceId, createdAt])
     @@index([status, createdAt])
+    @@index([emailConfigId])
     @@map("email_sends")
 }
 

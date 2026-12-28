@@ -5,8 +5,11 @@ import { emailTestLimiter } from "@/lib/rate-limit"
 import {
     EmailConfigurationError,
     EmailDeliveryError,
-    canSendFromAccount,
-    isEmailConfigured,
+    getActiveWorkspaceEmailConfigId,
+    getBusinessEmailAccess,
+    markWorkspaceEmailConfigError,
+    markWorkspaceEmailConfigVerified,
+    resolveEmailSettingsForSend,
     sendTrackedEmail,
     verifyEmailConnection,
 } from "@/lib/email"
@@ -32,14 +35,17 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        if (!isEmailConfigured()) {
+        const emailAccess = await getBusinessEmailAccess({
+            workspaceId: scope.workspaceId,
+            email: session.user.email,
+        })
+        if (!emailAccess.configured) {
             return NextResponse.json(
                 { error: "El envío de correo no está configurado en el servidor." },
                 { status: 503 }
             )
         }
-
-        if (!canSendFromAccount(session.user.email)) {
+        if (!emailAccess.canSend) {
             return NextResponse.json(
                 { error: "Tu cuenta no tiene permiso para enviar correos." },
                 { status: 403 }
@@ -54,9 +60,31 @@ export async function POST(request: NextRequest) {
             )
         }
 
+        const settings = await resolveEmailSettingsForSend({
+            workspaceId: scope.workspaceId,
+            kind: "test",
+        }).catch(async (error) => {
+            const message =
+                error instanceof Error ? error.message : "Configuración de correo inválida."
+            const configId = await getActiveWorkspaceEmailConfigId(scope.workspaceId).catch(
+                () => null
+            )
+            if (configId) await markWorkspaceEmailConfigError(configId, message)
+            throw error
+        })
+
         // Validar la conexión antes de consumir cupo evita descontar cuota
         // cuando el proveedor está mal configurado.
-        await verifyEmailConnection()
+        try {
+            await verifyEmailConnection(settings)
+        } catch (error) {
+            const message =
+                error instanceof Error ? error.message : "No se pudo verificar el correo."
+            if (settings.configId) {
+                await markWorkspaceEmailConfigError(settings.configId, message)
+            }
+            throw error
+        }
 
         const quota = await consumeEmailQuota(
             session.user.id,
@@ -85,6 +113,9 @@ export async function POST(request: NextRequest) {
             text: rendered.text,
             replyTo: session.user.email,
         })
+        if (settings.source === "WORKSPACE" && settings.configId) {
+            await markWorkspaceEmailConfigVerified(settings.configId)
+        }
 
         return NextResponse.json({ ok: true, messageId })
     } catch (error) {

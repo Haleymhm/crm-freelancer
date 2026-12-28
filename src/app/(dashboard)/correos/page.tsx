@@ -4,7 +4,7 @@ import { resolveTenantScope } from "@/lib/workspaces/context"
 import { listClients } from "@/lib/data/clients"
 import { listDealOptions } from "@/lib/data/deals"
 import { listInteractions } from "@/lib/data/interactions"
-import { canSendFromAccount, isEmailConfigured } from "@/lib/email"
+import { getBusinessEmailAccess } from "@/lib/email"
 import { CorreosClient } from "@/components/correos/correos-client"
 
 interface CorreosPageProps {
@@ -26,8 +26,12 @@ export default async function CorreosPage({ searchParams }: CorreosPageProps) {
         listInteractions({ scope, type: "EMAIL", limit: 20 }),
     ])
 
-    const emailConfigured = isEmailConfigured()
-    const canSend = emailConfigured && canSendFromAccount(session.user.email)
+    const emailAccess = await getBusinessEmailAccess({
+        workspaceId: scope.workspaceId,
+        email: session.user.email,
+    })
+    const emailConfigured = emailAccess.configured
+    const canSend = emailAccess.configured && emailAccess.canSend
 
     return (
         <CorreosClient

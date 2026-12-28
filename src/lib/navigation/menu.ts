@@ -11,6 +11,7 @@ export type NavigationIcon =
     | "reports"
     | "pricing"
     | "team"
+    | "emailSettings"
     | "admin"
 
 export interface NavigationItem {
@@ -33,15 +34,28 @@ export const USER_MENU_ITEMS: readonly NavigationItem[] = [
     { href: "/equipo", label: "Equipo", icon: "team" },
 ]
 
+/** Ajuste de correo propio del workspace, visible solo para OWNER/ADMIN. */
+export const WORKSPACE_EMAIL_MENU_ITEM: NavigationItem = {
+    href: "/ajustes/correo",
+    label: "Correo del workspace",
+    icon: "emailSettings",
+}
+
 /** Menú del personal de soporte: solo funciones del rol STAFF. */
 export const STAFF_MENU_ITEMS: readonly NavigationItem[] = [
     { href: "/admin", label: "Administración", icon: "admin" },
 ]
 
 export function getMenuItemsForRole(
-    role: UserRole | string | null | undefined
+    role: UserRole | string | null | undefined,
+    workspaceRole?: "OWNER" | "ADMIN" | "MEMBER" | string | null
 ): NavigationItem[] {
-    return role === "STAFF" ? [...STAFF_MENU_ITEMS] : [...USER_MENU_ITEMS]
+    if (role === "STAFF") return [...STAFF_MENU_ITEMS]
+    const items = [...USER_MENU_ITEMS]
+    if (workspaceRole === "OWNER" || workspaceRole === "ADMIN") {
+        items.push(WORKSPACE_EMAIL_MENU_ITEM)
+    }
+    return items
 }
 
 /** Únicas páginas del CRM a las que puede entrar una sesión STAFF. */

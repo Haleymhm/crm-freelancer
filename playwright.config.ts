@@ -65,6 +65,10 @@ export default defineConfig({
             APP_URL: baseURL,
             E2E: "true",
             EMAIL_TRANSPORT: "mock",
+            EMAIL_FROM: "CRM Freelancer <hola@plataforma.cl>",
+            EMAIL_CONFIG_ENCRYPTION_KEY:
+                process.env.E2E_EMAIL_CONFIG_ENCRYPTION_KEY ??
+                "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
             WORKSPACES: "true",
         },
     },

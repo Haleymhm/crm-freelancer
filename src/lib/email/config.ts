@@ -1,6 +1,13 @@
 import "server-only"
 import { isE2eMode } from "@/lib/e2e-mode"
-import type { EmailTransportName } from "./types"
+import {
+    EmailConfigurationError,
+    type EmailTransportName,
+    type ResolvedEmailSettings,
+    type SmtpConfig,
+} from "./types"
+
+export type { SmtpConfig }
 
 const EMAIL_ADDRESS_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
 
@@ -39,14 +46,6 @@ function getGmailPassword(): string | null {
 export function getResendApiKey(): string | null {
     const value = process.env.RESEND_API_KEY?.trim()
     return value || null
-}
-
-export interface SmtpConfig {
-    host: string
-    port: number
-    secure: boolean
-    user?: string
-    pass?: string
 }
 
 /**
@@ -151,6 +150,62 @@ export function getActiveEmailTransport(): EmailTransportName | null {
 
 export function isEmailConfigured(): boolean {
     return getActiveEmailTransport() !== null
+}
+
+/**
+ * Configuración de plataforma resuelta (variables de entorno) lista para
+ * enviar o verificar. Lanza EmailConfigurationError si falta algo y conserva
+ * los mismos mensajes que el flujo de la Fase 2.
+ */
+export function getPlatformEmailSettings(): ResolvedEmailSettings {
+    const transport = getActiveEmailTransport()
+    if (!transport) throw new EmailConfigurationError()
+
+    const from = getEmailFrom()
+    const fromEmail = getEmailFromAddress()
+
+    if (transport === "mock") {
+        return {
+            source: "PLATFORM",
+            configId: null,
+            transport: "mock",
+            from: from ?? "",
+            fromEmail,
+        }
+    }
+
+    if (!from) {
+        throw new EmailConfigurationError("Falta configurar EMAIL_FROM.")
+    }
+
+    if (transport === "resend") {
+        const apiKey = getResendApiKey()
+        if (!apiKey) {
+            throw new EmailConfigurationError("Falta configurar RESEND_API_KEY.")
+        }
+        return {
+            source: "PLATFORM",
+            configId: null,
+            transport: "resend",
+            from,
+            fromEmail,
+            apiKey,
+        }
+    }
+
+    const smtp = getSmtpConfig()
+    if (!smtp) {
+        throw new EmailConfigurationError("Falta configurar el servidor SMTP.")
+    }
+    return {
+        source: "PLATFORM",
+        configId: null,
+        transport: "smtp",
+        from,
+        fromEmail,
+        smtp,
+        enforcePublicHost: false,
+    }
 }
 
 /**

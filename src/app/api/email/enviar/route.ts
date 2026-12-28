@@ -8,8 +8,7 @@ import { manualEmailSchema } from "@/lib/validations/email"
 import {
     EmailConfigurationError,
     EmailDeliveryError,
-    canSendFromAccount,
-    isEmailConfigured,
+    getBusinessEmailAccess,
     sendTrackedEmail,
 } from "@/lib/email"
 import { renderManualEmail } from "@/lib/email-templates"
@@ -37,14 +36,17 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: "No autorizado" }, { status: 401 })
         }
 
-        if (!isEmailConfigured()) {
+        const emailAccess = await getBusinessEmailAccess({
+            workspaceId: scope.workspaceId,
+            email: session.user.email,
+        })
+        if (!emailAccess.configured) {
             return NextResponse.json(
                 { error: "El envío de correo no está configurado en el servidor." },
                 { status: 503 }
             )
         }
-
-        if (!canSendFromAccount(session.user.email)) {
+        if (!emailAccess.canSend) {
             return NextResponse.json(
                 { error: "Tu cuenta no tiene permiso para enviar correos." },
                 { status: 403 }

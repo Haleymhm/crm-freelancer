@@ -1,11 +1,16 @@
 import "server-only"
-import { getAppUrl, isEmailConfigured, sendTrackedEmail } from "@/lib/email"
+import {
+    getAppUrl,
+    getBusinessEmailAccess,
+    sendTrackedEmail,
+} from "@/lib/email"
 import { renderWorkspaceInvitationEmail } from "@/lib/email-templates"
 
 export interface InvitationEmailInput {
     to: string
     workspaceName: string
     inviterName: string
+    inviterEmail?: string | null
     roleLabel: string
     token: string
     expiresAt: Date
@@ -20,14 +25,18 @@ export function invitationUrl(token: string): string {
 }
 
 /**
- * Envía la invitación. Devuelve false si el transporte no está configurado; el
- * servicio de invitaciones revierte la fila para no dejar invitaciones sin
- * entregar.
+ * Envía la invitación. Devuelve false si no hay transporte configurado para
+ * el workspace (propio o de plataforma); el servicio de invitaciones revierte
+ * la fila para no dejar invitaciones sin entregar.
  */
 export async function sendWorkspaceInvitationEmail(
     input: InvitationEmailInput
 ): Promise<boolean> {
-    if (!isEmailConfigured()) return false
+    const access = await getBusinessEmailAccess({
+        workspaceId: input.workspaceId,
+        email: null,
+    })
+    if (!access.configured) return false
 
     const rendered = renderWorkspaceInvitationEmail({
         workspaceName: input.workspaceName,
@@ -45,6 +54,7 @@ export async function sendWorkspaceInvitationEmail(
         subject: rendered.subject,
         html: rendered.html,
         text: rendered.text,
+        replyTo: input.inviterEmail ?? undefined,
     })
 
     return true
