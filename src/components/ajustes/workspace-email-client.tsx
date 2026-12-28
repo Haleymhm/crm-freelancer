@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
-import { Check, Copy, MailCheck, ShieldAlert } from "lucide-react"
+import { BookOpen, Check, Copy, MailCheck, ShieldAlert } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,13 +16,17 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/components/ui/toast"
+import {
+    EmailProviderGuideDialog,
+    type EmailProviderChoice,
+} from "@/components/ajustes/email-provider-guide"
 import { formatDateTime } from "@/lib/utils"
 import type {
     WorkspaceEmailConfigView,
     WorkspaceEmailProviderName,
 } from "@/types/workspace-email"
 
-type ProviderChoice = "PLATFORM" | WorkspaceEmailProviderName
+type ProviderChoice = EmailProviderChoice
 
 const PROVIDER_LABELS: Record<WorkspaceEmailProviderName, string> = {
     RESEND: "Resend propio",
@@ -119,6 +123,7 @@ export function WorkspaceEmailClient({
     const [testing, setTesting] = useState(false)
     const [deleting, setDeleting] = useState(false)
     const [confirmOpen, setConfirmOpen] = useState(false)
+    const [guideProvider, setGuideProvider] = useState<EmailProviderChoice | null>(null)
     const [formError, setFormError] = useState("")
     const [testResult, setTestResult] = useState<{
         ok: boolean
@@ -468,26 +473,39 @@ export function WorkspaceEmailClient({
                 </CardHeader>
                 <CardContent className="space-y-3">
                     {PROVIDER_OPTIONS.map((option) => (
-                        <label
+                        <div
                             key={option.value}
-                            className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-accent/40"
+                            className="flex items-start gap-3 rounded-lg border p-3 text-sm has-[:checked]:border-primary has-[:checked]:bg-accent/40"
                         >
-                            <input
-                                type="radio"
-                                name="email-provider-choice"
-                                value={option.value}
-                                checked={choice === option.value}
-                                disabled={readOnly || saving}
-                                onChange={() => handleChoiceChange(option.value)}
-                                className="mt-1 h-4 w-4 accent-primary"
-                            />
-                            <span>
-                                <span className="block font-medium">{option.label}</span>
-                                <span className="block text-xs text-muted-foreground">
-                                    {option.description}
+                            <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
+                                <input
+                                    type="radio"
+                                    name="email-provider-choice"
+                                    value={option.value}
+                                    checked={choice === option.value}
+                                    disabled={readOnly || saving}
+                                    onChange={() => handleChoiceChange(option.value)}
+                                    className="mt-1 h-4 w-4 accent-primary"
+                                />
+                                <span>
+                                    <span className="block font-medium">{option.label}</span>
+                                    <span className="block text-xs text-muted-foreground">
+                                        {option.description}
+                                    </span>
                                 </span>
-                            </span>
-                        </label>
+                            </label>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="shrink-0"
+                                aria-label={`Ver manual: ${option.label}`}
+                                onClick={() => setGuideProvider(option.value)}
+                            >
+                                <BookOpen aria-hidden="true" className="h-4 w-4" />
+                                Manual
+                            </Button>
+                        </div>
                     ))}
                 </CardContent>
             </Card>
@@ -523,7 +541,18 @@ export function WorkspaceEmailClient({
             ) : (
                 <Card>
                     <CardHeader>
-                        <CardTitle>{PROVIDER_LABELS[choice]}</CardTitle>
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                            <CardTitle>{PROVIDER_LABELS[choice]}</CardTitle>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setGuideProvider(choice)}
+                            >
+                                <BookOpen aria-hidden="true" className="h-4 w-4" />
+                                Ver manual
+                            </Button>
+                        </div>
                         <CardDescription>
                             {choice === "RESEND"
                                 ? "Usa una API key de Resend y un remitente de un dominio verificado."
@@ -781,6 +810,11 @@ export function WorkspaceEmailClient({
                 variant="destructive"
                 loading={deleting}
                 onConfirm={handleDelete}
+            />
+
+            <EmailProviderGuideDialog
+                provider={guideProvider}
+                onClose={() => setGuideProvider(null)}
             />
         </div>
     )
