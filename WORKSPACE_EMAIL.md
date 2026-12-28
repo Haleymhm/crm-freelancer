@@ -1,6 +1,6 @@
 # Plan: configuración de correo por workspace
 
-> Estado: **propuesta de definiciones — pendiente de implementación**
+> Estado: **implementada (28-dic-2026)**
 > Fecha: 2026-12-28
 > Base: Fase 2 — Correo transaccional confiable (configuración global por variables de entorno)
 > Alcance: permitir que cada workspace elija y configure su propio proveedor de correo para los envíos de negocio, manteniendo la configuración de plataforma como fallback y para los correos de autenticación.

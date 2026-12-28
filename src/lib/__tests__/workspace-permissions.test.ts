@@ -25,6 +25,7 @@ describe("matriz de permisos", () => {
         expect(can("ADMIN", "team.manageRoles")).toBe(true)
         expect(can("ADMIN", "team.removeMembers")).toBe(true)
         expect(can("ADMIN", "workspace.update")).toBe(true)
+        expect(can("ADMIN", "emailConfig.manage")).toBe(true)
         expect(can("ADMIN", "crm.read")).toBe(true)
         expect(can("ADMIN", "crm.write")).toBe(true)
         expect(can("ADMIN", "team.transferOwnership")).toBe(false)
@@ -39,6 +40,7 @@ describe("matriz de permisos", () => {
         expect(can("MEMBER", "team.removeMembers")).toBe(false)
         expect(can("MEMBER", "team.transferOwnership")).toBe(false)
         expect(can("MEMBER", "workspace.update")).toBe(false)
+        expect(can("MEMBER", "emailConfig.manage")).toBe(false)
     })
 
     it("reconoce roles válidos y descarta cualquier otro valor", () => {

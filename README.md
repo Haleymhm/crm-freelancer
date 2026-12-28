@@ -13,6 +13,7 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Facturación (`/facturas`):** Generación de facturas desde deals o cotizaciones, control de estados (`PENDIENTE`, `PAGADA`, `VENCIDA`, `CANCELADA`), marcado automático de vencidas y PDF descargable.
 - **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por workspace, nombre, descripción, precio neto e IVA de referencia (19% en Chile). Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
 - **Correos (`/correos`) — Fase 2 implementada:** envío de cotizaciones y facturas en PDF con transporte abstraído (`resend`, `smtp` o `mock`), dominio propio vía `EMAIL_FROM` y `replyTo` del usuario, compositor de correos manuales, registro de cada envío como interacción `EMAIL` y estado de entrega (rebotes y quejas por webhook).
+- **Correo propio por workspace (`/ajustes/correo`) — completado:** `OWNER` y `ADMIN` configuran Resend, Gmail por SMTP o SMTP genérico para su workspace, con secretos cifrados AES-256-GCM y fallback a la configuración de plataforma; los correos de autenticación siempre salen con la plataforma.
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
 - **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
 - **Equipo, roles e invitaciones (`/equipo`) — Fase 7.3 completada:** miembros del workspace con roles `OWNER`, `ADMIN` y `MEMBER`, invitación por correo con token de un solo uso y caducidad de 7 días, reenvío/revocación, cambio de rol, expulsión, transferencia de propiedad y auditoría de la actividad del equipo.
@@ -50,7 +51,8 @@ Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`Tenan
 - `POST /api/auth/verificar-email` — Verificación de correo con token de un solo uso y envío de bienvenida.
 - `POST /api/auth/reenviar-verificacion` — Reenvío de verificación para cuentas pendientes con rate limit por IP y por correo y respuesta anti-enumeración.
 - `POST /api/email/test`, `POST /api/email/enviar` — Prueba del transporte activo y envío manual.
-- `POST /api/webhooks/resend` — Webhook firmado (Svix) que registra envíos, entregas, rebotes, quejas y fallos en `email_sends`.
+- `GET/PUT/DELETE /api/ajustes/correo`, `POST /api/ajustes/correo/test` — Configuración de correo propia del workspace (Resend, Gmail SMTP o SMTP genérico) para `OWNER`/`ADMIN`, con secretos cifrados y prueba de conexión.
+- `POST /api/webhooks/resend`, `POST /api/webhooks/resend/[configId]` — Webhooks firmados (Svix) de plataforma y por configuración Resend propia; actualizan entregas, rebotes, quejas y fallos en `email_sends` con aislamiento por tenant.
 - `POST /api/cotizaciones/[id]/enviar`, `POST /api/facturas/[id]/enviar` — Envío por correo con PDF adjunto.
 - `POST /api/equipo/invitaciones`, `POST /api/equipo/invitaciones/[id]` (`REENVIAR`/`REVOCAR`), `PATCH/DELETE /api/equipo/miembros/[id]`, `POST /api/equipo/transferir` — Gestión de equipo e invitaciones con permisos por rol.
 - `POST /api/admin/usuarios/[id]/acciones` — Acciones de soporte auditadas: suspender/reactivar, revocar sesiones, reenviar verificación, enlace de restablecimiento, nota interna e impersonación, además de `CAMBIAR_PLAN` para asignar el plan del workspace.
@@ -63,7 +65,7 @@ Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`Tenan
 - **Cabeceras y CSP:** Configuradas en `next.config.js` (`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `CORP`, HSTS, `poweredByHeader: false`) y CSP estricta con `nonce` por petición en `src/proxy.ts`.
 - **Sesión y Cookies:** Cookies `HttpOnly`, `SameSite=Lax`, `Secure` en producción (prefijo `__Host-`), `maxAge` de 8 horas y validación obligatoria de `AUTH_SECRET` (>= 32 caracteres) en producción.
 - **Aislamiento servidor-cliente:** Uso de `server-only` en la capa de acceso a datos (`prisma`, `auth`, `dashboard-data`, `rate-limit`, `email`, helpers HTTP).
-- **Correo y tokens:** credenciales de Resend/SMTP solo en servidor; con dominio propio/Resend puede enviar cualquier usuario autenticado (salvo `EMAIL_ALLOWED_USERS`), mientras que el SMTP legado de Gmail sin `EMAIL_FROM` sigue restringido a `GMAIL_USER` y `mock` solo está permitido en desarrollo/test o E2E. Webhook de Resend con firma Svix y tolerancia de tiempo. Tokens de verificación y reset guardados como hash SHA-256 con caducidad y un solo uso.
+- **Correo y tokens:** credenciales de Resend/SMTP solo en servidor; las credenciales propias del workspace se guardan cifradas con AES-256-GCM (`EMAIL_CONFIG_ENCRYPTION_KEY`) y nunca se exponen en API, UI, logs ni auditoría. Con dominio propio/Resend puede enviar cualquier usuario autenticado (salvo `EMAIL_ALLOWED_USERS`), mientras que el SMTP legado de Gmail sin `EMAIL_FROM` sigue restringido a `GMAIL_USER` y `mock` solo está permitido en desarrollo/test o E2E. El SMTP de workspace valida DNS público, IPs privadas/reservadas, puertos permitidos y TLS en cada conexión. Webhooks de Resend con firma Svix y tolerancia de tiempo. Tokens de verificación y reset guardados como hash SHA-256 con caducidad y un solo uso.
 - **Rate limiting:** ventana deslizante por IP/usuario y bloqueo progresivo en login. Usa Redis/Upstash si se definen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (recomendado en producción multi-instancia) y cae a memoria del proceso si no está configurado o Redis falla.
 - **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, Vitest, `pnpm audit --prod`, verificación de cabeceras y un job E2E separado con PostgreSQL + Playwright) y [`.github/dependabot.yml`](.github/dependabot.yml).
 
@@ -92,13 +94,13 @@ El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario norm
 
 Cada cuenta pertenece a un **workspace**, que agrupa los datos de negocio (clientes, deals, cotizaciones, facturas, productos, interacciones y recordatorios). Desde la 7.2 la aplicación lee y escribe **por workspace**, con el flag `WORKSPACES` como interruptor de lecturas.
 
-- **Modelos:** `workspaces` (nombre y `slug` único), `memberships` (rol `OWNER`, `ADMIN` o `MEMBER` por usuario), `invitations` (email, rol, hash SHA-256 del token, caducidad a 7 días, `acceptedAt`, `acceptedByUserId` y `revokedAt`) y `workspace_audit_logs` (auditoría de la composición del tenant, separada de `AdminAuditLog`).
+- **Modelos:** `workspaces` (nombre y `slug` único), `memberships` (rol `OWNER`, `ADMIN` o `MEMBER` por usuario), `invitations` (email, rol, hash SHA-256 del token, caducidad a 7 días, `acceptedAt`, `acceptedByUserId` y `revokedAt`), `workspace_email_configs` (configuración y secretos cifrados del correo propio, máximo una por workspace) y `workspace_audit_logs` (auditoría de la composición del tenant, separada de `AdminAuditLog`).
 - **`workspaceId` en las tablas de negocio:** es nullable y convive con `userId`, que se conserva como autor del registro para poder auditar quién creó cada cosa.
 - **Contexto de tenant (`TenantScope`):** cada petición resuelve `userId`, `workspaceId` y `mode` desde la sesión. El `workspaceId` activo se valida contra `memberships` en base de datos, aunque viaje en el JWT: revocar una membership surte efecto de inmediato y un token manipulado no da acceso. Si un usuario no tiene workspace, se le crea el personal (autocuración).
 - **Flag `WORKSPACES`:** con `WORKSPACES=true` las lecturas filtran por `workspaceId`; apagado (por defecto) filtran por `userId`, que es el comportamiento previo. Las **escrituras siempre** guardan `workspaceId` y `userId`, así que los datos quedan completos al activar el flag. El servidor E2E de Playwright lo activa.
 - **Numeración y códigos por workspace:** `document_sequences` usa la clave `(workspaceId, type, year)`, y los números de cotización/factura y el código de producto son únicos por workspace. No dependen del flag: la numeración es una garantía de integridad.
 - **Colaboración real:** para que dos miembros de un mismo workspace compartan datos hay que activar `WORKSPACES=true`. Con el flag apagado (valor por defecto) las lecturas siguen filtrando por `userId` aunque compartan workspace; no es una fuga (cada uno ve solo lo suyo), pero tampoco es trabajo compartido.
-- **Roles y permisos:** `OWNER` puede todo, incluida la transferencia de propiedad; `ADMIN` gestiona miembros e invitaciones de rango `MEMBER` y los datos del CRM, sin tocar al `OWNER` ni a otros `ADMIN`; `MEMBER` usa el CRM y ve el equipo, sin gestionarlo. El rol se lee de `memberships` en cada petición, nunca del JWT, y los endpoints de gestión responden `403` sin permiso. La matriz vive en `src/lib/workspaces/permissions.ts`.
+- **Roles y permisos:** `OWNER` puede todo, incluida la transferencia de propiedad; `ADMIN` gestiona miembros e invitaciones de rango `MEMBER`, los datos del CRM y el correo del workspace, sin tocar al `OWNER` ni a otros `ADMIN`; `MEMBER` usa el CRM y ve el equipo, sin gestionarlo ni acceder a `/ajustes/correo`. El rol se lee de `memberships` en cada petición, nunca del JWT, y los endpoints de gestión responden `403` sin permiso. La matriz vive en `src/lib/workspaces/permissions.ts`.
 - **Invitaciones:** el email se normaliza y valida; no se invita a miembros existentes ni se duplica una pendiente. El token en claro (64 hex) solo viaja en el correo; en base de datos se guarda su hash SHA-256 y caduca en 7 días. Reenviar regenera el token y revoca la anterior; revocar deja el enlace inutilizable. La aceptación es atómica y de un solo uso, exige sesión con el email invitado, crea la membership de forma idempotente y cambia el workspace activo. El enlace conserva `callbackUrl` al pasar por login o registro. Hay rate limit específico y cada paso queda auditado.
 - **Transferencia de propiedad:** solo el `OWNER` puede iniciarla hacia otro miembro; se ejecuta en una transacción serializable que deja al objetivo como `OWNER` y al anterior como `ADMIN`, garantizando exactamente un propietario. Un cambio de rol normal nunca asigna ni quita la propiedad.
 - **Auditoría del equipo:** `workspace_audit_logs` registra invitación enviada/reenviada/revocada/aceptada, cambios de rol, expulsiones y transferencias con actor, objetivo, IP, fecha y metadatos.
@@ -218,18 +220,30 @@ RESEND_WEBHOOK_SECRET="whsec_..."
 
 4. En Resend → **Webhooks**, apunta a `https://crm.tudominio.cl/api/webhooks/resend` con los eventos `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained` y `email.failed`, y copia el secreto `whsec_...` a `RESEND_WEBHOOK_SECRET`.
 
+### Correo propio por workspace
+
+- En **Ajustes → Correo del workspace** (`/ajustes/correo`), los `OWNER` y `ADMIN` eligen entre la configuración de la plataforma, **Resend propio**, **Gmail por SMTP** o **SMTP genérico**. `MEMBER` no ve la pantalla ni puede llamar a la API (`403`).
+- Requiere `EMAIL_CONFIG_ENCRYPTION_KEY` (32 bytes en base64, p. ej. `openssl rand -base64 32`). Los secretos se cifran con AES-256-GCM, nunca se devuelven en la API ni se muestran en la UI, logs o auditoría; al editar, dejar un secreto vacío conserva el guardado.
+- Los correos de negocio (`quote`, `invoice`, `manual`, `test`, `invitation`) usan la configuración activa del workspace o, si no existe, la de plataforma. Si la configuración propia falla, el envío se marca `FAILED` visible y no hay fallback silencioso.
+- Los correos de autenticación (`auth_verification`, `auth_password_reset`, `auth_welcome`) siempre usan la configuración de plataforma.
+- Resend propio usa `POST /api/webhooks/resend/[configId]` con el secreto de su configuración; sin secreto los envíos funcionan pero no se actualizan rebotes ni quejas. Gmail y SMTP genérico solo registran `SENT`/`FAILED`.
+- El SMTP de workspace exige TLS, hosts públicos, puertos `25`, `465`, `587` o `2525` y valida DNS en cada conexión rechazando IPs privadas o reservadas.
+- Las cuotas no cambian: solo `quote`, `invoice`, `manual` y `test` consumen cuota; `auth_*` e `invitation` se registran sin descontar cupo. La prueba de configuración consume un envío `test` y tiene rate limit propio.
+- En E2E (`E2E=true`) el transporte de workspace se simula con `mock` conservando remitente y `replyTo`.
+
+Especificación de referencia: [`WORKSPACE_EMAIL.md`](WORKSPACE_EMAIL.md).
+
 ### Comportamiento
 
-- Los correos salen desde `EMAIL_FROM`; en cotizaciones, facturas y correos manuales el `replyTo` es el email del usuario autenticado.
+- Sin correo propio activo, los correos salen desde `EMAIL_FROM` y en cotizaciones, facturas y correos manuales el `replyTo` es el email del usuario autenticado. Con configuración de workspace activa se usa su remitente y su `replyTo` configurado (o el del usuario si no definió uno).
 - La verificación de email es obligatoria en producción por defecto; solo se desactiva con `REQUIRE_EMAIL_VERIFICATION="false"`. En desarrollo/test se activa con `"true"`.
 - El login distingue una cuenta sin verificar y ofrece reenviar el enlace en `/reenviar-verificacion` (rate limit por IP y por correo, respuesta anti-enumeración).
 - Al verificar la cuenta se envía una plantilla de bienvenida (best-effort).
-- Cada envío queda en `email_sends` con proveedor, `providerMessageId`, asunto y estado (`PENDING`, `SENT`, `DELIVERED`, `DELAYED`, `BOUNCED`, `COMPLAINED`, `FAILED`). El webhook actualiza el estado de forma idempotente; rebotes y quejas no rompen el flujo. Los correos de autenticación e invitaciones se registran pero no consumen la cuota del plan ni la cuota diaria.
+- Cada envío queda en `email_sends` con proveedor, `providerMessageId`, asunto, estado (`PENDING`, `SENT`, `DELIVERED`, `DELAYED`, `BOUNCED`, `COMPLAINED`, `FAILED`), origen (`configSource` `PLATFORM`/`WORKSPACE`), `emailConfigId` y `fromEmail`. El webhook actualiza el estado de forma idempotente; rebotes y quejas no rompen el flujo. Los correos de autenticación e invitaciones se registran pero no consumen la cuota del plan ni la cuota diaria.
 - Cuota antiabuso por cuenta: 50 correos facturables en 24 horas (`EMAIL_DAILY_QUOTA`). Al superarla, la cuenta se suspende automáticamente y queda auditada.
 - El compositor, el envío de documentos y el botón de prueba están en `/correos`.
-- Si el transporte no está configurado, la app funciona igual y `/correos` muestra un aviso; el registro, el reset y el reenvío no envían correo.
+- Si el transporte no está configurado y el workspace no tiene configuración propia, la app funciona igual y `/correos` muestra un aviso; el registro, el reset y el reenvío no envían correo.
 - En producción ya no se depende de `GMAIL_APP_PASSWORD`: solo se usa si se elige explícitamente `EMAIL_TRANSPORT="smtp"` sin `EMAIL_FROM` como compatibilidad legada.
-- **Propuesta pendiente:** configuración de correo por workspace (Resend, Gmail o SMTP propio con fallback a la plataforma) definida en [`WORKSPACE_EMAIL.md`](WORKSPACE_EMAIL.md).
 
 ## 📜 Scripts Disponibles
 
@@ -254,7 +268,7 @@ RESEND_WEBHOOK_SECRET="whsec_..."
 
 ### Unitarias e integración
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras, planes, precios por asiento, entitlements, trial, payload 402, reconocimiento de límites en cliente, fallback de billing, historial de suscripciones y navegación por rol con bloqueo de rutas/API para staff. La suite actual contiene **223 pruebas**.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras, planes, precios por asiento, entitlements, trial, payload 402, reconocimiento de límites en cliente, fallback de billing, historial de suscripciones, navegación por rol con bloqueo de rutas/API para staff y correo por workspace (resolución por `kind`, cifrado AES-256-GCM, validación SMTP/SSRF, webhook por configuración, permisos, API y seguimiento sin secretos). La suite actual contiene **294 pruebas**.
 
 ```bash
 pnpm test
@@ -264,7 +278,7 @@ Se ejecutan también en CI en cada push y pull request. La configuración está 
 
 ### E2E con Playwright
 
-La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **27 pruebas** sobre los flujos críticos:
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **32 pruebas** sobre los flujos críticos:
 
 - login válido, inválido, bloqueo de cuenta sin verificar y reenvío de verificación con rate limit;
 - registro con un dominio de correo desechable;
@@ -276,7 +290,8 @@ La suite E2E ejecuta la aplicación real en modo producción y usa una base de d
 - administración: control de acceso, auditoría, suspensión/reactivación, impersonación y workspace personal con rol `OWNER`; menú exclusivo de staff, redirección de rutas CRM a `/admin` y bloqueo de APIs CRM con `403`;
 - workspaces: aislamiento entre workspaces en lecturas, API y detalle ajeno, y cambio de workspace desde el sidebar con datos refrescados y persistentes tras recargar.
 - equipo: invitar por correo y aceptar la invitación como segundo usuario, workspace compartido con `WORKSPACES=true`, `MEMBER` bloqueado en la API (403), revocación de invitación, cambio de rol auditado y transferencia de propiedad con un único propietario;
-- planes y cuotas: dashboard con uso y aviso al 100%, `402 LIMIT_REACHED` en API directa, aviso con CTA en la exportación de reportes, precio por asiento de Agency y asignación manual de Pro desde el backoffice con evento en el historial.
+- planes y cuotas: dashboard con uso y aviso al 100%, `402 LIMIT_REACHED` en API directa, aviso con CTA en la exportación de reportes, precio por asiento de Agency y asignación manual de Pro desde el backoffice con evento en el historial;
+- correo por workspace: configuración Gmail desde `/ajustes/correo`, prueba con transporte mock, secreto cifrado y nunca expuesto, `MEMBER` bloqueado en UI y API (403), envío de cotización con identidad del workspace, correos de autenticación siempre por plataforma y vuelta a la configuración de plataforma.
 
 ```bash
 # Instala el navegador una vez
@@ -287,7 +302,7 @@ E2E_DATABASE_URL="postgresql://user:password@localhost:5432/crm_e2e?schema=publi
   pnpm run test:e2e
 ```
 
-`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea los usuarios (incluido uno pendiente de verificación), cliente, deal y factura de prueba, y los elimina al terminar. El transporte de correo se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`, y Playwright activa `WORKSPACES=true` en su servidor web.
+`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea los usuarios (incluido uno pendiente de verificación y un `MEMBER` del workspace E2E), cliente, deal y factura de prueba, y los elimina al terminar. El correo se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`, y Playwright activa `WORKSPACES=true` y define `EMAIL_CONFIG_ENCRYPTION_KEY` para su servidor web.
 
 En fallos se guardan captura, vídeo y trace en `test-results/`, además de un informe HTML en `playwright-report/`. En CI se ejecutan en un job separado con PostgreSQL 16 como servicio y se suben los diagnósticos cuando el job falla.
 
@@ -324,6 +339,8 @@ La migración `20261216120000_fase7_team_roles` añade `workspace_audit_logs` y 
 La migración `20261216150000_fase3_planes_cuotas` crea `subscriptions` y `usage_events`, añade `workspaceId` a `email_sends` y marca los workspaces existentes como `PRO` grandfathered.
 
 La migración `20261223120000_fase7_billing_workspace` crea `subscription_events` (historial inmutable de plan, estado, asientos, actor y metadatos), inserta una fotografía `SUBSCRIPTION_MIGRATED` por cada suscripción existente y asigna `PRO` grandfathered a los workspaces que hubieran quedado sin suscripción.
+
+La migración `20261228130000_workspace_email_config` crea `workspace_email_configs` (configuración y secretos cifrados de correo propio por workspace), los enums `WorkspaceEmailProvider` y `EmailConfigSource`, y añade a `email_sends` las columnas `configSource` (por defecto `PLATFORM`), `emailConfigId` y `fromEmail`. Es aditiva y no requiere backfill.
 
 ## 🤝 Reglas de Contribución y Codificación
 

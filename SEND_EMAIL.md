@@ -3,7 +3,7 @@
 > Estado: **implementado en la Fase 2 (13-dic-2026)**
 > Fecha: 2026-11-26
 > Alcance: envío de cotizaciones y facturas en PDF, compositor de correos manuales y registro de envíos como interacciones.
-> Evolución posterior: configuración de correo por workspace en [`WORKSPACE_EMAIL.md`](WORKSPACE_EMAIL.md) (propuesta, pendiente de implementación).
+> Evolución posterior: configuración de correo por workspace en [`WORKSPACE_EMAIL.md`](WORKSPACE_EMAIL.md) (implementada el 28-dic-2026).
 
 ---
 

@@ -1,6 +1,6 @@
 # Roadmap SaaS — CRM Freelancer
 
-> **Estado:** en implementación — Fases 3, 6 y 7 (incluida 7.4) completadas; Fase 2 implementada en código (pendiente configurar dominio/Resend y verificar entrega real en producción); Fases 1, 4, 5, 8 y 9 pendientes (28-dic-2026)
+> **Estado:** en implementación — Fases 3, 6 y 7 (incluida 7.4) completadas; Fase 2 implementada en código (incluido el correo propio por workspace 7.5; pendiente configurar dominio/Resend y verificar entrega real en producción); Fases 1, 4, 5, 8 y 9 pendientes (28-dic-2026)
 > **Última actualización:** 28 de diciembre de 2026
 > **Estrategia:** llegar a ingresos recurrentes con un MVP mono-usuario y añadir equipos/workspaces después.
 > **Documentos relacionados:** [`PRD.md`](PRD.md), [`REVISION.md`](REVISION.md), [`README.md`](README.md)
@@ -9,7 +9,7 @@
 
 ## 1. Resumen ejecutivo
 
-El CRM ya tiene la base técnica de un SaaS: registro, autenticación con verificación obligatoria en producción, correo transaccional abstraído (`resend`/`smtp`/`mock`), aislamiento de datos por `Workspace` (con flag `WORKSPACES`), planes y cuotas, administración, equipos, rate limiting, PDFs, reportes, CI y pruebas E2E. Las Fases 3, 6 y 7 están completas y la Fase 2 está implementada en código (falta configurar el dominio en Resend y validar la entrega real). Lo que falta para operar como SaaS de pago es la capa de negocio y operación pendiente: **despliegue productivo, cobro recurrente, onboarding y cumplimiento**.
+El CRM ya tiene la base técnica de un SaaS: registro, autenticación con verificación obligatoria en producción, correo transaccional abstraído (`resend`/`smtp`/`mock`) con configuración propia por workspace (Resend, Gmail SMTP o SMTP genérico, secretos cifrados AES-256-GCM y fallback a plataforma), aislamiento de datos por `Workspace` (con flag `WORKSPACES`), planes y cuotas, administración, equipos, rate limiting, PDFs, reportes, CI y pruebas E2E. Las Fases 3, 6 y 7 están completas y la Fase 2 está implementada en código (falta configurar el dominio en Resend de plataforma y validar la entrega real). Lo que falta para operar como SaaS de pago es la capa de negocio y operación pendiente: **despliegue productivo, cobro recurrente, onboarding y cumplimiento**.
 
 La ruta propuesta evita un “big bang”. Cada fase:
 
@@ -191,8 +191,18 @@ Reglas comerciales:
 - `POST /api/webhooks/resend` valida la firma Svix con ventana de tiempo y actualiza estados de forma idempotente; un `messageId` desconocido, un evento repetido o uno fuera de orden no rompe el webhook.
 - Verificación obligatoria en producción por defecto (`REQUIRE_EMAIL_VERIFICATION=false` solo como escape explícito), reenvío en `POST /api/auth/reenviar-verificacion` con rate limit por IP y por correo, UI en login/verificación y plantilla de bienvenida best-effort.
 - Transporte `mock` habilitado para desarrollo/tests y E2E (`E2E=true` + `EMAIL_TRANSPORT=mock`), sin depender de `GMAIL_APP_PASSWORD`.
-- Pruebas: selección de proveedor, permisos, envío Resend con `replyTo`/adjuntos, plantillas, firma y transiciones del webhook, seguimiento de envíos y flujo de reenvío; E2E de login sin verificar y reenvío. Suite: 223 pruebas unitarias y 27 E2E en `crm_e2e`, más `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`.
-- Pendiente de aceptación en producción: publicar SPF/DKIM/DMARC, configurar `RESEND_API_KEY`/`RESEND_WEBHOOK_SECRET`/`EMAIL_FROM` reales y comprobar la entrega a Gmail, Outlook y un dominio corporativo.
+- Pruebas: selección de proveedor, permisos, envío Resend con `replyTo`/adjuntos, plantillas, firma y transiciones del webhook, seguimiento de envíos y flujo de reenvío; E2E de login sin verificar y reenvío. Suite actual: 294 pruebas unitarias y 32 E2E en `crm_e2e`, más `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`.
+- Pendiente de aceptación en producción: publicar SPF/DKIM/DMARC, configurar `RESEND_API_KEY`/`RESEND_WEBHOOK_SECRET`/`EMAIL_FROM`/`EMAIL_CONFIG_ENCRYPTION_KEY` reales y comprobar la entrega a Gmail, Outlook y un dominio corporativo.
+
+#### Evolución 2.1 — Correo propio por workspace (7.5)
+
+**Estado:** completada (28-dic-2026). Especificación: [`WORKSPACE_EMAIL.md`](WORKSPACE_EMAIL.md).
+
+- Cada workspace puede guardar una configuración propia (`workspace_email_configs`) con proveedor `RESEND`, `GMAIL_SMTP` o `SMTP`, remitente, `replyTo` y secretos cifrados con AES-256-GCM (`EMAIL_CONFIG_ENCRYPTION_KEY`, 32 bytes en base64). Los secretos nunca se devuelven en API, UI, logs ni auditoría.
+- `OWNER`/`ADMIN` gestionan `/ajustes/correo`, `GET/PUT/DELETE /api/ajustes/correo` y `POST /api/ajustes/correo/test`; `MEMBER` recibe `403` y la impersonación bloquea cambios y pruebas. Rate limits propios y auditoría `EMAIL_CONFIG_UPDATED`/`TESTED`/`REMOVED`.
+- La resolución por `kind` usa workspace para `quote`, `invoice`, `manual`, `test` e `invitation`, con fallback a plataforma solo si no hay configuración activa (sin fallback silencioso ante fallos); autenticación (`auth_*`) siempre usa plataforma. Cuotas sin cambios (`quote`, `invoice`, `manual`, `test`).
+- Resend propio usa `POST /api/webhooks/resend/[configId]` firmado por configuración y aislado por tenant. SMTP de workspace exige TLS, hosts públicos, puertos 25/465/587/2525 y resuelve DNS en cada conexión rechazando IPs privadas/reservadas.
+- Migración aditiva `20261228130000_workspace_email_config` (tabla, enums y columnas `configSource`/`emailConfigId`/`fromEmail` en `email_sends`). Pruebas nuevas: cifrado, validación SMTP/SSRF, resolución por tipo, seguimiento, webhook por configuración, API, permisos, UI y E2E de configuración Gmail, bloqueo de `MEMBER`, envío de cotización con identidad del workspace, autenticación por plataforma y vuelta a plataforma.
 
 #### Criterios de aceptación
 

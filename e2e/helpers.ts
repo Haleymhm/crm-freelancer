@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test"
 import {
     E2E_BASELINE_DEAL,
     E2E_BILLING_USER,
+    E2E_EMAIL_MEMBER,
     E2E_STAFF_USER,
     E2E_SUSPENDABLE_USER,
     E2E_TEAM_INVITEE,
@@ -54,6 +55,10 @@ export async function loginAsTeamInvitee(page: Page): Promise<void> {
 
 export async function loginAsBillingUser(page: Page): Promise<void> {
     await loginAs(page, E2E_BILLING_USER)
+}
+
+export async function loginAsEmailMember(page: Page): Promise<void> {
+    await loginAs(page, E2E_EMAIL_MEMBER)
 }
 
 export async function selectDeal(page: Page, dialog: ReturnType<Page["getByRole"]>) {

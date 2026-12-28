@@ -40,6 +40,12 @@ export const E2E_BILLING_USER = {
     name: "Usuario Planes E2E",
 } as const
 
+export const E2E_EMAIL_MEMBER = {
+    email: "e2e.email.member@example.invalid",
+    password: "E2E-Email-Member-Password-2026!",
+    name: "Miembro Correo E2E",
+} as const
+
 export const E2E_BILLING_CLIENT = {
     id: "e2e-billing-client",
     name: "Cliente Planes E2E",

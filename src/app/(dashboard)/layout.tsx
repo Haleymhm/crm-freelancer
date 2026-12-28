@@ -41,6 +41,9 @@ export default async function DashboardLayout({
         id: membership.workspace.id,
         name: membership.workspace.name,
     }))
+    const workspaceRole =
+        memberships.find((membership) => membership.workspace.id === scope.workspaceId)
+            ?.role ?? null
 
     const role = getSessionRole(session)
 
@@ -57,6 +60,7 @@ export default async function DashboardLayout({
                     workspaces={workspaces}
                     activeWorkspaceId={scope.workspaceId}
                     workspaceLocked={Boolean(session.impersonation)}
+                    workspaceRole={workspaceRole}
                 />
                 <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
                     <header className="sticky top-0 z-30 hidden h-14 shrink-0 items-center justify-end border-b bg-card px-6 md:flex">

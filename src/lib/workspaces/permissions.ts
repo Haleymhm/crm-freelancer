@@ -18,6 +18,7 @@ export function isWorkspaceRole(value: unknown): value is WorkspaceRole {
 export const WORKSPACE_PERMISSIONS = [
     "workspace.view",
     "workspace.update",
+    "emailConfig.manage",
     "team.view",
     "team.invite",
     "team.manageRoles",
@@ -39,6 +40,7 @@ const MEMBER_PERMISSIONS: readonly WorkspacePermission[] = [
 const ADMIN_PERMISSIONS: readonly WorkspacePermission[] = [
     ...MEMBER_PERMISSIONS,
     "workspace.update",
+    "emailConfig.manage",
     "team.invite",
     "team.manageRoles",
     "team.removeMembers",

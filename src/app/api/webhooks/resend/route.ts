@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
             eventType: event.eventType,
             occurredAt: event.occurredAt,
             error: event.error,
+            configSource: "PLATFORM",
         })
         return NextResponse.json(
             { received: true, ...result },

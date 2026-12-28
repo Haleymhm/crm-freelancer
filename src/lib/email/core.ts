@@ -1,18 +1,19 @@
 import "server-only"
 import { randomUUID } from "node:crypto"
 import nodemailer, { type Transporter } from "nodemailer"
+import { getPlatformEmailSettings } from "./config"
 import {
-    getActiveEmailTransport,
-    getEmailFrom,
-    getResendApiKey,
-    getSmtpConfig,
-    type SmtpConfig,
-} from "./config"
+    isAllowedSmtpPort,
+    resolvePublicSmtpHost,
+    SmtpHostValidationError,
+} from "./smtp-validation"
 import {
     EmailConfigurationError,
     EmailDeliveryError,
+    type ResolvedEmailSettings,
     type SendEmailInput,
     type SendEmailResult,
+    type SmtpConfig,
 } from "./types"
 
 function translateSmtpError(error: unknown): string {
@@ -20,7 +21,7 @@ function translateSmtpError(error: unknown): string {
     const responseCode = (error as { responseCode?: number })?.responseCode
 
     if (code === "EAUTH" || responseCode === 535) {
-        return "Credenciales SMTP inválidas. Revisa SMTP_USER y SMTP_PASSWORD."
+        return "Credenciales SMTP inválidas."
     }
     if (code === "ECONNECTION" || code === "ESOCKET" || code === "ETIMEDOUT") {
         return "No se pudo conectar con el servidor SMTP. Intenta nuevamente más tarde."
@@ -33,7 +34,7 @@ function translateSmtpError(error: unknown): string {
 
 let cachedTransporter: { key: string; transporter: Transporter } | null = null
 
-function getTransporter(config: SmtpConfig): Transporter {
+function buildPlatformTransporter(config: SmtpConfig): Transporter {
     const key = JSON.stringify(config)
     if (cachedTransporter?.key === key) return cachedTransporter.transporter
 
@@ -53,12 +54,70 @@ function getTransporter(config: SmtpConfig): Transporter {
     return transporter
 }
 
+/**
+ * Transporte SMTP para configuraciones de workspace: valida el puerto, exige
+ * TLS (directo o STARTTLS) y resuelve el DNS en cada conexión comprobando que
+ * todas las direcciones sean públicas. Se conecta a la IP ya validada para
+ * evitar DNS rebinding, manteniendo el hostname como servername TLS.
+ */
+async function buildWorkspaceTransporter(config: SmtpConfig): Promise<Transporter> {
+    if (!isAllowedSmtpPort(config.port)) {
+        throw new EmailConfigurationError(
+            "El puerto SMTP configurado no está permitido."
+        )
+    }
+    if ((config.user || config.pass) && !config.user) {
+        throw new EmailConfigurationError("Falta el usuario SMTP.")
+    }
+    if (config.user && !config.pass) {
+        throw new EmailConfigurationError("Falta la contraseña SMTP.")
+    }
+
+    let resolved: { hostname: string; addresses: string[] }
+    try {
+        resolved = await resolvePublicSmtpHost(config.host)
+    } catch (error) {
+        if (error instanceof SmtpHostValidationError) {
+            throw new EmailDeliveryError(error.message)
+        }
+        throw new EmailDeliveryError("El servidor SMTP configurado no es válido.")
+    }
+
+    const address = resolved.addresses[0]
+    return nodemailer.createTransport({
+        host: address,
+        port: config.port,
+        secure: config.secure,
+        requireTLS: !config.secure,
+        tls: {
+            servername: resolved.hostname,
+            rejectUnauthorized: true,
+        },
+        ...(config.user && config.pass
+            ? { auth: { user: config.user, pass: config.pass } }
+            : {}),
+        pool: false,
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 15_000,
+    })
+}
+
+async function getSmtpTransporter(
+    config: SmtpConfig,
+    enforcePublicHost: boolean
+): Promise<Transporter> {
+    if (enforcePublicHost) return buildWorkspaceTransporter(config)
+    return buildPlatformTransporter(config)
+}
+
 async function sendViaSmtp(
     input: SendEmailInput,
     config: SmtpConfig,
-    from: string
+    from: string,
+    enforcePublicHost: boolean
 ): Promise<string> {
-    const transporter = getTransporter(config)
+    const transporter = await getSmtpTransporter(config, enforcePublicHost)
     try {
         const result = await transporter.sendMail({
             from,
@@ -173,8 +232,11 @@ async function sendViaResend(
     return messageId
 }
 
-async function verifySmtp(config: SmtpConfig): Promise<void> {
-    const transporter = getTransporter(config)
+async function verifySmtp(
+    config: SmtpConfig,
+    enforcePublicHost: boolean
+): Promise<void> {
+    const transporter = await getSmtpTransporter(config, enforcePublicHost)
     try {
         await transporter.verify()
     } catch (error) {
@@ -219,55 +281,65 @@ async function verifyResend(apiKey: string): Promise<void> {
     }
 }
 
-/** Envía usando el transporte activo y devuelve messageId más el proveedor. */
+/**
+ * Envía usando la configuración resuelta (workspace o plataforma) y devuelve
+ * messageId más el proveedor. Sin segundo argumento conserva el
+ * comportamiento de la Fase 2: configuración de plataforma por variables.
+ */
 export async function sendEmailWithResult(
-    input: SendEmailInput
+    input: SendEmailInput,
+    settings?: ResolvedEmailSettings
 ): Promise<SendEmailResult> {
-    const transport = getActiveEmailTransport()
-    if (!transport) throw new EmailConfigurationError()
+    const resolved = settings ?? getPlatformEmailSettings()
 
-    if (transport === "mock") {
+    if (resolved.transport === "mock") {
         return {
             messageId: `e2e-${randomUUID()}@example.invalid`,
             provider: "mock",
         }
     }
 
-    const from = getEmailFrom()
-    if (!from) throw new EmailConfigurationError("Falta configurar EMAIL_FROM.")
+    if (!resolved.from) {
+        throw new EmailConfigurationError("Falta configurar EMAIL_FROM.")
+    }
 
-    if (transport === "resend") {
-        const apiKey = getResendApiKey()
-        if (!apiKey) throw new EmailConfigurationError("Falta configurar RESEND_API_KEY.")
-        const messageId = await sendViaResend(input, apiKey, from)
+    if (resolved.transport === "resend") {
+        const messageId = await sendViaResend(
+            input,
+            resolved.apiKey,
+            resolved.from
+        )
         return { messageId, provider: "resend" }
     }
 
-    const config = getSmtpConfig()
-    if (!config) throw new EmailConfigurationError("Falta configurar el servidor SMTP.")
-    const messageId = await sendViaSmtp(input, config, from)
+    const messageId = await sendViaSmtp(
+        input,
+        resolved.smtp,
+        resolved.from,
+        resolved.enforcePublicHost
+    )
     return { messageId, provider: "smtp" }
 }
 
 /** Compatibilidad: devuelve solo el messageId del correo enviado. */
-export async function sendEmail(input: SendEmailInput): Promise<string> {
-    const result = await sendEmailWithResult(input)
+export async function sendEmail(
+    input: SendEmailInput,
+    settings?: ResolvedEmailSettings
+): Promise<string> {
+    const result = await sendEmailWithResult(input, settings)
     return result.messageId
 }
 
-export async function verifyEmailConnection(): Promise<void> {
-    const transport = getActiveEmailTransport()
-    if (!transport) throw new EmailConfigurationError()
-    if (transport === "mock") return
+export async function verifyEmailConnection(
+    settings?: ResolvedEmailSettings
+): Promise<void> {
+    const resolved = settings ?? getPlatformEmailSettings()
+    if (resolved.transport === "mock") return
 
-    if (transport === "resend") {
-        const apiKey = getResendApiKey()
-        if (!apiKey) throw new EmailConfigurationError("Falta configurar RESEND_API_KEY.")
-        await verifyResend(apiKey)
+    if (resolved.transport === "resend") {
+        await verifyResend(resolved.apiKey)
         return
     }
 
-    const config = getSmtpConfig()
-    if (!config) throw new EmailConfigurationError("Falta configurar el servidor SMTP.")
-    await verifySmtp(config)
+    await verifySmtp(resolved.smtp, resolved.enforcePublicHost)
 }
