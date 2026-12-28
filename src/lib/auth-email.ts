@@ -3,11 +3,12 @@ import { createVerificationToken } from "@/lib/auth-tokens"
 import {
     getAppUrl,
     isEmailConfigured,
-    sendEmail,
+    sendTrackedEmail,
 } from "@/lib/email"
 import {
     renderPasswordResetEmail,
     renderVerificationEmail,
+    renderWelcomeEmail,
 } from "@/lib/email-templates"
 
 interface AuthEmailUser {
@@ -17,9 +18,9 @@ interface AuthEmailUser {
 }
 
 /**
- * Envía el correo de verificación. Si SMTP no está configurado devuelve false
- * sin romper el registro; el usuario podrá iniciar sesión (la verificación es
- * opcional salvo que REQUIRE_EMAIL_VERIFICATION=true).
+ * Envía el correo de verificación. Si el transporte no está configurado
+ * devuelve false sin romper el registro; con verificación obligatoria el
+ * usuario podrá pedir un reenvío desde el login.
  */
 export async function sendVerificationEmail(user: AuthEmailUser): Promise<boolean> {
     if (!isEmailConfigured()) return false
@@ -28,7 +29,10 @@ export async function sendVerificationEmail(user: AuthEmailUser): Promise<boolea
     const url = `${getAppUrl()}/verificar-email?token=${encodeURIComponent(token)}`
     const rendered = renderVerificationEmail({ name: user.name, url })
 
-    await sendEmail({
+    await sendTrackedEmail({
+        userId: user.id,
+        workspaceId: null,
+        kind: "auth_verification",
         to: user.email,
         subject: rendered.subject,
         html: rendered.html,
@@ -39,9 +43,9 @@ export async function sendVerificationEmail(user: AuthEmailUser): Promise<boolea
 }
 
 /**
- * Envía el enlace de restablecimiento. Devuelve false si SMTP no está
- * configurado o el envío falla; el endpoint responde igual para no revelar si
- * el correo existe.
+ * Envía el enlace de restablecimiento. Devuelve false si el transporte no
+ * está configurado; el endpoint responde igual para no revelar si el correo
+ * existe.
  */
 export async function sendPasswordResetEmail(user: AuthEmailUser): Promise<boolean> {
     if (!isEmailConfigured()) return false
@@ -50,7 +54,32 @@ export async function sendPasswordResetEmail(user: AuthEmailUser): Promise<boole
     const url = `${getAppUrl()}/restablecer?token=${encodeURIComponent(token)}`
     const rendered = renderPasswordResetEmail({ name: user.name, url })
 
-    await sendEmail({
+    await sendTrackedEmail({
+        userId: user.id,
+        workspaceId: null,
+        kind: "auth_password_reset",
+        to: user.email,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+    })
+
+    return true
+}
+
+/** Envía el correo de bienvenida cuando la cuenta completa la verificación. */
+export async function sendWelcomeEmail(user: AuthEmailUser): Promise<boolean> {
+    if (!isEmailConfigured()) return false
+
+    const rendered = renderWelcomeEmail({
+        name: user.name,
+        url: `${getAppUrl()}/login`,
+    })
+
+    await sendTrackedEmail({
+        userId: user.id,
+        workspaceId: null,
+        kind: "auth_welcome",
         to: user.email,
         subject: rendered.subject,
         html: rendered.html,

@@ -4,6 +4,7 @@ import { ADMIN_AUDIT_ACTIONS, recordAdminAudit } from "@/lib/admin/audit"
 import { evaluateResourceLimit, type LimitEvaluation } from "@/lib/billing/entitlements"
 import { resolveWorkspaceSubscription } from "@/lib/billing/subscription"
 import { getUsageCount } from "@/lib/usage"
+import { QUOTA_EMAIL_KINDS } from "@/lib/email/kinds"
 
 export const EMAIL_QUOTA_WINDOW_HOURS = 24
 export const DEFAULT_DAILY_EMAIL_QUOTA = 50
@@ -33,6 +34,7 @@ export type EmailQuotaResult =
           used: number
           limit: number
           suspended: false
+          emailSendId: string
       }
     | {
           allowed: false
@@ -91,7 +93,11 @@ export async function consumeEmailQuota(
     )
 
     const used = await prisma.emailSend.count({
-        where: { userId, createdAt: { gte: since } },
+        where: {
+            userId,
+            kind: { in: [...QUOTA_EMAIL_KINDS] },
+            createdAt: { gte: since },
+        },
     })
 
     const decision = evaluateEmailQuota(used, limit)
@@ -106,13 +112,15 @@ export async function consumeEmailQuota(
         }
     }
 
-    await prisma.emailSend.create({
+    const emailSend = await prisma.emailSend.create({
         data: {
             userId,
             workspaceId: workspaceId ?? null,
             kind,
             recipient,
+            status: "PENDING",
         },
+        select: { id: true },
     })
 
     return {
@@ -121,6 +129,7 @@ export async function consumeEmailQuota(
         used: decision.used,
         limit: decision.limit,
         suspended: false,
+        emailSendId: emailSend.id,
     }
 }
 

@@ -53,7 +53,7 @@ export function CorreosClient({
             } else {
                 toast({
                     title: "No se pudo enviar la prueba",
-                    description: data?.error || "Revisa la configuración SMTP.",
+                    description: data?.error || "Revisa la configuración de correo.",
                     variant: "error",
                 })
             }
@@ -98,9 +98,10 @@ export function CorreosClient({
                     <div>
                         <p className="font-medium">El envío de correo no está configurado</p>
                         <p className="mt-1 text-amber-800">
-                            Define <code>GMAIL_USER</code> y <code>GMAIL_APP_PASSWORD</code> en
-                            el archivo <code>.env</code> para habilitar el envío. Consulta el
-                            README para crear una contraseña de aplicación.
+                            Define <code>EMAIL_TRANSPORT</code>, <code>EMAIL_FROM</code> y las
+                            credenciales del proveedor (<code>RESEND_API_KEY</code> o SMTP) en
+                            el archivo <code>.env</code>. Consulta el README para configurar
+                            el dominio y los registros SPF, DKIM y DMARC.
                         </p>
                     </div>
                 </div>
@@ -112,8 +113,8 @@ export function CorreosClient({
                     <div>
                         <p className="font-medium">Tu cuenta no puede enviar correos</p>
                         <p className="mt-1 text-amber-800">
-                            Solo la cuenta configurada en <code>GMAIL_USER</code> o las incluidas
-                            en <code>EMAIL_ALLOWED_USERS</code> pueden enviar.
+                            Tu cuenta no está incluida en <code>EMAIL_ALLOWED_USERS</code>.
+                            Pide a un administrador que la agregue para poder enviar correos.
                         </p>
                     </div>
                 </div>

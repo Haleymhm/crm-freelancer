@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
-import { E2E_TEST_USER } from "./test-data"
+import { PrismaClient } from "@prisma/client"
+import { E2E_TEST_USER, E2E_UNVERIFIED_USER } from "./test-data"
 import { loginAsE2eUser } from "./helpers"
 
 test.describe("Autenticación", () => {
@@ -45,5 +46,55 @@ test.describe("Autenticación", () => {
 
         await expect(page.getByText("Credenciales incorrectas", { exact: true })).toBeVisible()
         await expect(page).toHaveURL(/\/login$/)
+    })
+
+    test("bloquea el login sin verificar y reenvía el enlace con rate limit", async ({
+        page,
+    }) => {
+        await page.goto("/login")
+        await page
+            .getByLabel("Correo electrónico", { exact: true })
+            .fill(E2E_UNVERIFIED_USER.email)
+        await page
+            .getByLabel("Contraseña", { exact: true })
+            .fill(E2E_UNVERIFIED_USER.password)
+        await page.getByRole("button", { name: "Iniciar Sesión", exact: true }).click()
+
+        await expect(
+            page.getByText("Debes verificar tu correo electrónico antes de iniciar sesión.", {
+                exact: true,
+            })
+        ).toBeVisible()
+        await page
+            .getByRole("link", { name: "Reenviar correo de verificación", exact: true })
+            .click()
+
+        await expect(page).toHaveURL(/\/reenviar-verificacion\?email=/)
+        await expect(page.getByLabel("Correo electrónico", { exact: true })).toHaveValue(
+            E2E_UNVERIFIED_USER.email
+        )
+        await page.getByRole("button", { name: "Reenviar enlace", exact: true }).click()
+        await expect(page.getByRole("status")).toContainText(
+            "Si el correo pertenece a una cuenta pendiente de verificación"
+        )
+
+        const databaseUrl = process.env.E2E_DATABASE_URL
+        expect(databaseUrl).toBeTruthy()
+        const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
+        try {
+            await expect
+                .poll(async () =>
+                    prisma.emailSend.count({
+                        where: {
+                            recipient: E2E_UNVERIFIED_USER.email,
+                            kind: "auth_verification",
+                            status: "SENT",
+                        },
+                    })
+                )
+                .toBeGreaterThanOrEqual(1)
+        } finally {
+            await prisma.$disconnect()
+        }
     })
 })

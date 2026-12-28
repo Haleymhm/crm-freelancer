@@ -5,6 +5,7 @@ import { consumeVerificationToken } from "@/lib/auth-tokens"
 import { isSameOrigin } from "@/lib/http/same-origin"
 import { readJsonBody } from "@/lib/http/request"
 import { authRouteLimiter } from "@/lib/rate-limit"
+import { sendWelcomeEmail } from "@/lib/auth-email"
 
 const schema = z.object({ token: z.string().trim().min(32).max(256) })
 
@@ -36,10 +37,22 @@ export async function POST(request: NextRequest) {
             )
         }
 
-        await prisma.user.update({
+        const user = await prisma.user.update({
             where: { id: userId },
             data: { emailVerified: new Date() },
+            select: { id: true, email: true, name: true },
         })
+
+        // La bienvenida es best-effort: si el proveedor falla, la cuenta ya
+        // quedó verificada y el flujo no se rompe.
+        try {
+            await sendWelcomeEmail(user)
+        } catch (error) {
+            console.error("welcome_email_failed", {
+                userId: user.id,
+                code: (error as { name?: string })?.name,
+            })
+        }
 
         return NextResponse.json({ ok: true })
     } catch (error) {

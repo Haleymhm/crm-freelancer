@@ -1,5 +1,5 @@
 import "server-only"
-import NextAuth from "next-auth"
+import NextAuth, { CredentialsSignin } from "next-auth"
 import Credentials from "next-auth/providers/credentials"
 import { prisma } from "@/lib/prisma"
 import bcrypt from "bcryptjs"
@@ -14,7 +14,15 @@ if (process.env.NODE_ENV === "production" && (!authSecret || authSecret.length <
 }
 
 const isProduction = process.env.NODE_ENV === "production"
-const requireEmailVerification = process.env.REQUIRE_EMAIL_VERIFICATION === "true"
+// En producción la verificación es obligatoria por defecto; solo puede
+// desactivarse explícitamente con REQUIRE_EMAIL_VERIFICATION=false.
+const requireEmailVerification = isProduction
+    ? process.env.REQUIRE_EMAIL_VERIFICATION !== "false"
+    : process.env.REQUIRE_EMAIL_VERIFICATION === "true"
+
+class EmailNotVerifiedError extends CredentialsSignin {
+    code = "email_not_verified"
+}
 
 // Hash de relleno para igualar el tiempo de respuesta cuando el usuario no
 // existe (evita enumeración por timing). Se precalcula para no bloquear el
@@ -113,10 +121,7 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
                 }
 
                 if (requireEmailVerification && !user.emailVerified) {
-                    await loginLockout.recordFailureAsync(rateKey)
-                    throw new Error(
-                        "Debes verificar tu correo electrónico antes de iniciar sesión."
-                    )
+                    throw new EmailNotVerifiedError()
                 }
 
                 if (!isE2eMode()) {

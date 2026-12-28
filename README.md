@@ -12,12 +12,12 @@ Un CRM minimalista en español diseñado para freelancers, agencias pequeñas y 
 - **Cotizaciones y Propuestas (`/cotizaciones`):** Creación con líneas de servicio, cálculo de impuestos en servidor, máquina de estados (`BORRADOR` → `ENVIADA` / `RECHAZADA` → `ACEPTADA`), sincronización automática con el Deal y exportación a PDF.
 - **Facturación (`/facturas`):** Generación de facturas desde deals o cotizaciones, control de estados (`PENDIENTE`, `PAGADA`, `VENCIDA`, `CANCELADA`), marcado automático de vencidas y PDF descargable.
 - **Catálogo de Productos (`/productos`) — Fase 4 completada:** productos y servicios **sin control de stock**, con código único por workspace, nombre, descripción, precio neto e IVA de referencia (19% en Chile). Permite archivar/reactivar y elegir productos (uno o varios) al crear cotizaciones, manteniendo un IVA global en la cotización.
-- **Correos (`/correos`):** Envío de cotizaciones y facturas en PDF por Gmail SMTP, compositor de correos manuales y registro automático de cada envío como interacción `EMAIL`.
+- **Correos (`/correos`) — Fase 2 implementada:** envío de cotizaciones y facturas en PDF con transporte abstraído (`resend`, `smtp` o `mock`), dominio propio vía `EMAIL_FROM` y `replyTo` del usuario, compositor de correos manuales, registro de cada envío como interacción `EMAIL` y estado de entrega (rebotes y quejas por webhook).
 - **Interacciones y Recordatorios:** Registro de interacciones (`EMAIL`, `LLAMADA`, `REUNION`, `NOTA`, `WHATSAPP`) y recordatorios de seguimiento asociados a deals.
 - **Reportes (`/reportes`):** Gráficos de ingresos mensuales, tasa de conversión y distribución de deals por etapa, con filtros de fecha y exportación CSV de deals y facturas.
 - **Equipo, roles e invitaciones (`/equipo`) — Fase 7.3 completada:** miembros del workspace con roles `OWNER`, `ADMIN` y `MEMBER`, invitación por correo con token de un solo uso y caducidad de 7 días, reenvío/revocación, cambio de rol, expulsión, transferencia de propiedad y auditoría de la actividad del equipo.
 - **Planes, cuotas y billing por workspace (`/precios`) — Fases 3 y 7.4 completadas:** planes `FREE`, `PRO` y `AGENCY` con trial de 14 días, límites en servidor por recurso, página de precios, indicador de uso en el dashboard con avisos al 80% y 100%, modal de upgrade, cobro por asiento de Agency, historial de suscripción y asignación manual desde el backoffice o por CLI.
-- **Cuentas:** Registro con verificación de email opcional, recuperación de contraseña con token de un solo uso y revocación de sesiones JWT al cambiar la contraseña.
+- **Cuentas:** Registro con verificación de email obligatoria en producción por defecto, reenvío de verificación con rate limit, correo de bienvenida, recuperación de contraseña con token de un solo uso y revocación de sesiones JWT al cambiar la contraseña.
 
 ## 🛠️ Stack Tecnológico
 
@@ -47,8 +47,10 @@ Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`Tenan
 - `GET /api/reportes/revenue`, `/api/reportes/conversion`, `/api/reportes/stages` — Métricas de reportes (aceptan `from` y `to` en formato `YYYY-MM-DD`).
 - `GET /api/reportes/export?type=deals|invoices` — Exportación CSV con el mismo rango de fechas.
 - `POST /api/auth/solicitar-reset`, `POST /api/auth/restablecer` — Recuperación de contraseña con token de un solo uso.
-- `POST /api/auth/verificar-email` — Verificación de correo con token de un solo uso.
-- `POST /api/email/test`, `POST /api/email/enviar` — Prueba SMTP y envío manual (solo la cuenta configurada).
+- `POST /api/auth/verificar-email` — Verificación de correo con token de un solo uso y envío de bienvenida.
+- `POST /api/auth/reenviar-verificacion` — Reenvío de verificación para cuentas pendientes con rate limit por IP y por correo y respuesta anti-enumeración.
+- `POST /api/email/test`, `POST /api/email/enviar` — Prueba del transporte activo y envío manual.
+- `POST /api/webhooks/resend` — Webhook firmado (Svix) que registra envíos, entregas, rebotes, quejas y fallos en `email_sends`.
 - `POST /api/cotizaciones/[id]/enviar`, `POST /api/facturas/[id]/enviar` — Envío por correo con PDF adjunto.
 - `POST /api/equipo/invitaciones`, `POST /api/equipo/invitaciones/[id]` (`REENVIAR`/`REVOCAR`), `PATCH/DELETE /api/equipo/miembros/[id]`, `POST /api/equipo/transferir` — Gestión de equipo e invitaciones con permisos por rol.
 - `POST /api/admin/usuarios/[id]/acciones` — Acciones de soporte auditadas: suspender/reactivar, revocar sesiones, reenviar verificación, enlace de restablecimiento, nota interna e impersonación, además de `CAMBIAR_PLAN` para asignar el plan del workspace.
@@ -61,7 +63,7 @@ Todas las rutas privadas resuelven el alcance de tenant desde la sesión (`Tenan
 - **Cabeceras y CSP:** Configuradas en `next.config.js` (`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `CORP`, HSTS, `poweredByHeader: false`) y CSP estricta con `nonce` por petición en `src/proxy.ts`.
 - **Sesión y Cookies:** Cookies `HttpOnly`, `SameSite=Lax`, `Secure` en producción (prefijo `__Host-`), `maxAge` de 8 horas y validación obligatoria de `AUTH_SECRET` (>= 32 caracteres) en producción.
 - **Aislamiento servidor-cliente:** Uso de `server-only` en la capa de acceso a datos (`prisma`, `auth`, `dashboard-data`, `rate-limit`, `email`, helpers HTTP).
-- **Correo y tokens:** Credenciales SMTP solo en servidor, envío restringido a `GMAIL_USER`/`EMAIL_ALLOWED_USERS`, tokens de verificación y reset guardados como hash SHA-256 con caducidad y un solo uso.
+- **Correo y tokens:** credenciales de Resend/SMTP solo en servidor; con dominio propio/Resend puede enviar cualquier usuario autenticado (salvo `EMAIL_ALLOWED_USERS`), mientras que el SMTP legado de Gmail sin `EMAIL_FROM` sigue restringido a `GMAIL_USER` y `mock` solo está permitido en desarrollo/test o E2E. Webhook de Resend con firma Svix y tolerancia de tiempo. Tokens de verificación y reset guardados como hash SHA-256 con caducidad y un solo uso.
 - **Rate limiting:** ventana deslizante por IP/usuario y bloqueo progresivo en login. Usa Redis/Upstash si se definen `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (recomendado en producción multi-instancia) y cae a memoria del proceso si no está configurado o Redis falla.
 - **CI y Dependencias:** Flujo en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`tsc`, `lint`, Vitest, `pnpm audit --prod`, verificación de cabeceras y un job E2E separado con PostgreSQL + Playwright) y [`.github/dependabot.yml`](.github/dependabot.yml).
 
@@ -76,7 +78,7 @@ El backoffice vive en `/admin` y requiere el rol global `STAFF`. Un usuario norm
 - **Acciones de soporte**, disponibles solo desde el detalle del usuario:
   - **Suspender / reactivar:** la cuenta pierde el acceso de inmediato (login, sesión y JWT), con motivo opcional. No se puede suspender la propia cuenta ni a otro miembro del staff.
   - **Revocar sesiones:** invalida los JWT activos; el usuario debe iniciar sesión de nuevo.
-  - **Reenviar verificación:** envía un nuevo enlace al correo pendiente (requiere SMTP configurado).
+  - **Reenviar verificación:** envía un nuevo enlace al correo pendiente (requiere un transporte de correo configurado).
   - **Generar enlace de restablecimiento:** token de un solo uso válido 60 minutos para compartir por un canal seguro.
   - **Notas internas:** contexto de soporte visible solo para staff.
   - **Impersonar cuenta:** inicia una sesión de hasta 30 minutos como el usuario, con motivo obligatorio. Muestra un banner permanente con cuenta atrás y salida explícita, queda auditada al iniciar, finalizar o expirar, y no concede acceso al backoffice ni permite impersonar a otro staff, a la propia cuenta o a cuentas suspendidas.
@@ -189,31 +191,44 @@ pnpm plan history persona@dominio.cl
 
    Disponible en [http://localhost:3000](http://localhost:3000).
 
-## ✉️ Configuración de correo (Gmail SMTP)
+## ✉️ Configuración de correo (Resend, SMTP y mock)
 
-El envío usa una cuenta personal de Gmail con **contraseña de aplicación** (requiere verificación en 2 pasos). No se necesita proveedor transaccional ni dominio propio.
+El transporte se selecciona con `EMAIL_TRANSPORT`:
 
-1. Activa la verificación en 2 pasos en tu cuenta de Google.
-2. Entra en **Seguridad → Contraseñas de aplicaciones** y crea una para `CRM Freelancer`.
-3. Copia los 16 caracteres (sin espacios) en `.env`:
+- `resend` (recomendado en producción): API REST de Resend con dominio propio verificado.
+- `smtp`: SMTP genérico (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`). Sin `SMTP_HOST` conserva compatibilidad con Gmail usando `GMAIL_USER` y `GMAIL_APP_PASSWORD`.
+- `mock`: simula el envío en desarrollo, tests y E2E (`E2E=true`). En producción sin `E2E=true` se rechaza.
+
+### Resend y dominio propio
+
+1. Crea una cuenta en Resend y agrega tu dominio del producto.
+2. Publica los registros DNS que indica Resend: **SPF**, **DKIM** y **DMARC** (`v=DMARC1; p=none` al inicio, luego endurecer). Espera a que el dominio figure como verificado.
+3. Configura las variables:
 
 ```env
-GMAIL_USER="tu@gmail.com"
-GMAIL_APP_PASSWORD="abcdefghijklmnop"
-EMAIL_FROM_NAME="Tu Nombre"
-# Opcional: lista separada por comas. Si no se define, solo GMAIL_USER puede enviar.
-EMAIL_ALLOWED_USERS="tu@gmail.com"
-# URL pública usada en los enlaces de verificación y reset
-APP_URL="http://localhost:3000"
+APP_URL="https://crm.tudominio.cl"
+EMAIL_TRANSPORT="resend"
+EMAIL_FROM="CRM Freelancer <hola@tudominio.cl>"
+EMAIL_FROM_NAME="CRM Freelancer"
+RESEND_API_KEY="re_..."
+RESEND_WEBHOOK_SECRET="whsec_..."
+# Opcional: restringe quién puede enviar. Sin esto, cualquier usuario autenticado puede hacerlo.
+# EMAIL_ALLOWED_USERS="tu@tudominio.cl"
 ```
 
-- Solo la cuenta configurada (o las incluidas en `EMAIL_ALLOWED_USERS`) puede enviar correos.
+4. En Resend → **Webhooks**, apunta a `https://crm.tudominio.cl/api/webhooks/resend` con los eventos `email.sent`, `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.complained` y `email.failed`, y copia el secreto `whsec_...` a `RESEND_WEBHOOK_SECRET`.
+
+### Comportamiento
+
+- Los correos salen desde `EMAIL_FROM`; en cotizaciones, facturas y correos manuales el `replyTo` es el email del usuario autenticado.
+- La verificación de email es obligatoria en producción por defecto; solo se desactiva con `REQUIRE_EMAIL_VERIFICATION="false"`. En desarrollo/test se activa con `"true"`.
+- El login distingue una cuenta sin verificar y ofrece reenviar el enlace en `/reenviar-verificacion` (rate limit por IP y por correo, respuesta anti-enumeración).
+- Al verificar la cuenta se envía una plantilla de bienvenida (best-effort).
+- Cada envío queda en `email_sends` con proveedor, `providerMessageId`, asunto y estado (`PENDING`, `SENT`, `DELIVERED`, `DELAYED`, `BOUNCED`, `COMPLAINED`, `FAILED`). El webhook actualiza el estado de forma idempotente; rebotes y quejas no rompen el flujo. Los correos de autenticación e invitaciones se registran pero no consumen la cuota del plan ni la cuota diaria.
+- Cuota antiabuso por cuenta: 50 correos facturables en 24 horas (`EMAIL_DAILY_QUOTA`). Al superarla, la cuenta se suspende automáticamente y queda auditada.
 - El compositor, el envío de documentos y el botón de prueba están en `/correos`.
-- La verificación de email es opcional; para exigirla al iniciar sesión define `REQUIRE_EMAIL_VERIFICATION="true"` (no la actives hasta verificar tu propia cuenta).
-- Si el SMTP no está configurado, la app funciona igual y `/correos` muestra un aviso; el registro y el reset simplemente no envían correo.
-- Límite de Gmail: ~500 destinatarios/día en cuentas gratuitas. No sirve para campañas masivas.
-- Cuota antiabuso por cuenta: 50 correos en 24 horas (`EMAIL_DAILY_QUOTA`). Al superarla, la cuenta se suspende automáticamente y queda auditada.
-- Si el hosting bloquea SMTP saliente (puertos 465/587), habría que migrar a Gmail API con OAuth2.
+- Si el transporte no está configurado, la app funciona igual y `/correos` muestra un aviso; el registro, el reset y el reenvío no envían correo.
+- En producción ya no se depende de `GMAIL_APP_PASSWORD`: solo se usa si se elige explícitamente `EMAIL_TRANSPORT="smtp"` sin `EMAIL_FROM` como compatibilidad legada.
 
 ## 📜 Scripts Disponibles
 
@@ -238,7 +253,7 @@ APP_URL="http://localhost:3000"
 
 ### Unitarias e integración
 
-Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras, planes, precios por asiento, entitlements, trial, payload 402, reconocimiento de límites en cliente, fallback de billing, historial de suscripciones y navegación por rol con bloqueo de rutas/API para staff. La suite actual contiene **189 pruebas**.
+Las pruebas unitarias usan [Vitest](https://vitest.dev/) y cubren la lógica crítica sin necesidad de base de datos: numeración de documentos, máquina de estados de cotizaciones, facturas vencidas, rangos de reportes, exportación CSV, validaciones Zod, rate limiting, permisos de correo, lectura de cuerpos HTTP, catálogo de productos, antiabuso, workspaces (slug, plan de backfill, alcance de tenant, contexto validado contra memberships, numeración y códigos por workspace), matriz de permisos de equipo, invariantes de propietario, tokens y reglas de invitaciones y redirecciones seguras, planes, precios por asiento, entitlements, trial, payload 402, reconocimiento de límites en cliente, fallback de billing, historial de suscripciones y navegación por rol con bloqueo de rutas/API para staff. La suite actual contiene **223 pruebas**.
 
 ```bash
 pnpm test
@@ -248,9 +263,9 @@ Se ejecutan también en CI en cada push y pull request. La configuración está 
 
 ### E2E con Playwright
 
-La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **26 pruebas** sobre los flujos críticos:
+La suite E2E ejecuta la aplicación real en modo producción y usa una base de datos aislada. Cubre **27 pruebas** sobre los flujos críticos:
 
-- login válido e inválido;
+- login válido, inválido, bloqueo de cuenta sin verificar y reenvío de verificación con rate limit;
 - registro con un dominio de correo desechable;
 - crear, editar y eliminar clientes;
 - crear una cotización, cambiar su estado y descargar el PDF;
@@ -271,7 +286,7 @@ E2E_DATABASE_URL="postgresql://user:password@localhost:5432/crm_e2e?schema=publi
   pnpm run test:e2e
 ```
 
-`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea un usuario/cliente/deal de prueba y lo elimina al terminar. El transporte SMTP se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`, y Playwright activa `WORKSPACES=true` en su servidor web.
+`E2E_DATABASE_URL` es obligatoria y nunca se deduce de `DATABASE_URL`, para evitar que una ejecución local afecte la base principal. El setup aplica migraciones, crea los usuarios (incluido uno pendiente de verificación), cliente, deal y factura de prueba, y los elimina al terminar. El transporte de correo se simula únicamente cuando `E2E=true` y `EMAIL_TRANSPORT=mock`, y Playwright activa `WORKSPACES=true` en su servidor web.
 
 En fallos se guardan captura, vídeo y trace en `test-results/`, además de un informe HTML en `playwright-report/`. En CI se ejecutan en un job separado con PostgreSQL 16 como servicio y se suben los diagnósticos cuando el job falla.
 

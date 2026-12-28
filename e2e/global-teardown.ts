@@ -6,6 +6,7 @@ import {
     E2E_TEAM_INVITEE,
     E2E_TEAM_OWNER,
     E2E_TEST_USER,
+    E2E_UNVERIFIED_USER,
 } from "./test-data"
 
 export default async function globalTeardown(): Promise<void> {
@@ -24,6 +25,7 @@ export default async function globalTeardown(): Promise<void> {
             E2E_TEAM_OWNER.email,
             E2E_TEAM_INVITEE.email,
             E2E_BILLING_USER.email,
+            E2E_UNVERIFIED_USER.email,
         ]
         await prisma.adminAuditLog.deleteMany({
             where: { actorEmail: { in: e2eEmails } },

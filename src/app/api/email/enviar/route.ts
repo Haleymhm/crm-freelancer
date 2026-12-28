@@ -10,7 +10,7 @@ import {
     EmailDeliveryError,
     canSendFromAccount,
     isEmailConfigured,
-    sendEmail,
+    sendTrackedEmail,
 } from "@/lib/email"
 import { renderManualEmail } from "@/lib/email-templates"
 import {
@@ -119,7 +119,11 @@ export async function POST(request: NextRequest) {
             senderName: session.user.name,
         })
 
-        const messageId = await sendEmail({
+        const { messageId } = await sendTrackedEmail({
+            userId: scope.userId,
+            workspaceId: scope.workspaceId,
+            kind: "manual",
+            emailSendId: quota.emailSendId,
             to,
             subject,
             html: rendered.html,

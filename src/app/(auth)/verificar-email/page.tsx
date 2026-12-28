@@ -64,17 +64,29 @@ function VerificarEmailContent() {
                 </CardHeader>
                 <CardContent>
                     {status !== "loading" && (
-                        <Button asChild className="w-full">
-                            <Link
-                                href={
-                                    status === "success"
-                                        ? "/login?verified=true"
-                                        : "/login"
-                                }
-                            >
-                                Ir al inicio de sesión
-                            </Link>
-                        </Button>
+                        <div className="space-y-3">
+                            <Button asChild className="w-full">
+                                <Link
+                                    href={
+                                        status === "success"
+                                            ? "/login?verified=true"
+                                            : "/login"
+                                    }
+                                >
+                                    Ir al inicio de sesión
+                                </Link>
+                            </Button>
+                            {status === "error" && (
+                                <p className="text-center text-sm">
+                                    <Link
+                                        href="/reenviar-verificacion"
+                                        className="text-muted-foreground hover:text-primary hover:underline"
+                                    >
+                                        Solicitar un nuevo enlace de verificación
+                                    </Link>
+                                </p>
+                            )}
+                        </div>
                     )}
                 </CardContent>
             </Card>
