@@ -1,7 +1,7 @@
 # Roadmap SaaS — CRM Freelancer
 
-> **Estado:** en implementación — Fases 3, 6 y 7 completadas (23-dic-2026)
-> **Última actualización:** 23 de diciembre de 2026
+> **Estado:** en implementación — Fases 3, 6 y 7 (incluida 7.4) completadas; Fases 1, 2, 4, 5, 8 y 9 pendientes (28-dic-2026)
+> **Última actualización:** 28 de diciembre de 2026
 > **Estrategia:** llegar a ingresos recurrentes con un MVP mono-usuario y añadir equipos/workspaces después.
 > **Documentos relacionados:** [`PRD.md`](PRD.md), [`REVISION.md`](REVISION.md), [`README.md`](README.md)
 
@@ -9,7 +9,7 @@
 
 ## 1. Resumen ejecutivo
 
-El CRM ya tiene la base técnica de un SaaS: registro, autenticación, aislamiento de datos por `userId`, numeración por usuario, rate limiting, correo, PDFs, reportes, CI y pruebas E2E. Lo que falta es la capa de negocio y operación: **cobro recurrente, planes y límites, correo transaccional, onboarding, administración, equipos y cumplimiento**.
+El CRM ya tiene la base técnica de un SaaS y las Fases 3, 6 y 7 están completas: registro, autenticación, aislamiento de datos por `Workspace` (con flag `WORKSPACES`), planes y cuotas, administración, equipos, rate limiting, correo, PDFs, reportes, CI y pruebas E2E. Lo que falta para operar como SaaS de pago es la capa de negocio y operación pendiente: **despliegue productivo, correo transaccional, cobro recurrente, onboarding y cumplimiento**.
 
 La ruta propuesta evita un “big bang”. Cada fase:
 
@@ -27,7 +27,9 @@ La ruta propuesta evita un “big bang”. Cada fase:
 
 ## 2. Punto de partida
 
-| Capacidad | Estado actual | Necesario para SaaS | Fase |
+> **Nota histórica:** esta sección describe el diagnóstico inicial previo a las Fases 3, 6 y 7. El estado vigente está en la cabecera y en cada fase.
+
+| Capacidad | Estado inicial del diagnóstico | Necesario para SaaS | Fase |
 |---|---|---|---|
 | Despliegue | Local; sin staging, backups ni monitoreo | Producción, staging, dominio, backups y alertas | 1 |
 | Correo | Gmail SMTP personal; límite ~500/día | Proveedor transaccional con dominio propio | 2 |
@@ -39,7 +41,7 @@ La ruta propuesta evita un “big bang”. Cada fase:
 | Retención | No existe | Dunning, planes anuales, expansión | 8 |
 | Cumplimiento | Hardening básico | Exportar/eliminar datos, 2FA, auditoría | 9 |
 
-**Decisión clave:** durante las fases 1–6 el tenant sigue siendo el `User`. Es la opción más atómica y rápida para cobrar. La migración a `Workspace` se planifica en la fase 7 con estrategia *expand → backfill → contract*, sin romper datos ni URLs.
+**Decisión clave (plan original):** durante las fases 1–6 el tenant seguía siendo el `User`, y la migración a `Workspace` se planificó en la fase 7 con estrategia *expand → backfill → contract*, sin romper datos ni URLs. En la implementación, la Fase 3 ya adjuntó `Subscription` al `Workspace` y la Fase 7 migró el tenant activo a `Workspace` con backfill idempotente.
 
 ---
 
@@ -233,7 +235,7 @@ Reglas comerciales:
 - Límites aplicados en servidor en clientes, cotizaciones, facturas, productos, correos, exportaciones y miembros (al invitar y al aceptar), con respuesta uniforme `402` (`code`, `resource`, `plan`, `limit`, `used`, `cta`). La cuota diaria antiabuso de 50 correos/24 h sigue como techo independiente.
 - Asignación manual: `CAMBIAR_PLAN` en el backoffice (auditado en `admin_audit_logs`) y script `pnpm plan list|show|set|history <email>`. Ambos registran el cambio en `subscription_events` en la misma transacción.
 - UI: página `/precios` con comparativa y CTA, `BillingUsageCard` en el dashboard con avisos al 80% y 100%, `UpgradeDialog` y detalle de plan con historial en el backoffice. Los formularios y la exportación de reportes reconocen `402 LIMIT_REACHED` con un aviso y enlace a `/precios` en vez de mostrar el error crudo.
-- Pruebas: unitarias de planes, precios por asiento, entitlements, payload 402, reconocimiento en cliente y asignación por workspace; E2E de límite alcanzado en API, aviso en dashboard/exportación y asignación manual de Pro. Verificado con 185/185 Vitest, 25/25 E2E en `crm_e2e`, `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`.
+- Pruebas: unitarias de planes, precios por asiento, entitlements, payload 402, reconocimiento en cliente y asignación por workspace; E2E de límite alcanzado en API, aviso en dashboard/exportación y asignación manual de Pro. Verificado al cerrar la fase con 185/185 Vitest y 25/25 E2E en `crm_e2e`, `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`. Estado actual de la suite: 189/189 Vitest y 26/26 E2E.
 
 #### Criterios de aceptación
 
@@ -331,6 +333,8 @@ Reglas comerciales:
 5. Registro de auditoría al consultar un usuario, con actor, objetivo, IP y fecha.
 6. Script `pnpm admin promote|demote|list <email>` para designar staff sin SQL manual.
 7. Pruebas: 5 unitarias nuevas (65 totales) y 2 E2E de control de acceso (9 totales), con migración `20261215183710_admin_staff_audit` aplicada en `crm_e2e`.
+
+**Refinamiento de alcance (23-dic-2026):** la sesión `STAFF` muestra únicamente el enlace **Administración** (`/admin`), sin selector de workspace; cualquier ruta del CRM o de cuenta la redirige a `/admin` y las APIs del CRM responden `403`, salvo `/api/admin/*`, `/api/auth/*`, `/api/health` y `/api/registro`. Durante la impersonación la sesión opera como `USER` y usa el menú, las páginas y las APIs del usuario objetivo.
 
 #### 6.2 — Acciones de soporte
 
@@ -479,7 +483,7 @@ Objetivo: que un workspace deje de ser personal y pueda compartirse con un equip
 - `SubscriptionEvent` registra `TRIAL_STARTED`, `PLAN_ASSIGNED`, `SUBSCRIPTION_MIGRATED` y `SEATS_CHANGED`. La asignación manual (backoffice y `pnpm plan set`) escribe el cambio de suscripción y el evento en la misma transacción; `pnpm plan history <email>` y el detalle de admin muestran el historial.
 - Precio por asiento en `src/lib/billing/plans.ts`: Agency cuesta $4.900 por asiento/mes, con mínimo de 1 asiento y máximo 5 miembros; `calculatePlanMonthlyPrice` calcula el total y el DTO de facturación expone asientos, unidad y precio mensual. La UI de `/precios`, el indicador del dashboard, el modal de upgrade y el backoffice muestran el desglose. Los cambios de asientos al aceptar invitaciones o expulsar miembros quedan en `subscription_events`.
 - Fallback temporal para cuentas sin workspace: `resolveUserBillingContext` detecta la ausencia de membership y aprovisiona el workspace personal (con trial Pro de 14 días) antes de resolver el plan; `resolveTenantScope`, el detalle de admin y `pnpm plan set` reutilizan ese mismo camino. `pnpm workspace backfill` sigue disponible para reparaciones masivas.
-- Pruebas: 7 unitarias nuevas (185 totales) de precio por asiento, precio plano, fallback, registro de eventos y reconocimiento cliente del 402; E2E de `planes.spec.ts` ajustado al precio por asiento, al historial de suscripción y al aviso de exportación. Verificado 185/185 Vitest, 25/25 E2E en `crm_e2e`, `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`.
+- Pruebas: 7 unitarias nuevas (185 totales al cerrar 7.4) de precio por asiento, precio plano, fallback, registro de eventos y reconocimiento cliente del 402; E2E de `planes.spec.ts` ajustado al precio por asiento, al historial de suscripción y al aviso de exportación. Verificado al cerrar la subfase con 185/185 Vitest y 25/25 E2E en `crm_e2e`, `tsc --noEmit`, `lint`, `build`, `prisma validate` y `git diff --check`. Estado actual de la suite: 189/189 Vitest y 26/26 E2E.
 
 #### Criterios de aceptación
 
@@ -569,6 +573,8 @@ Objetivo: que un workspace deje de ser personal y pueda compartirse con un equip
 
 **Total:** ~16–20 semanas a tiempo completo.
 
+**Secuencia real (28-dic-2026):** las Fases 3, 6 y 7 se implementaron antes de las Fases 1, 2 y 4. La Fase 6 se adelantó porque el backoffice no necesita Stripe (véase la nota de secuencia) y la Fase 7.4 resolvió el billing por workspace con asignación manual de planes. La deuda pendiente sigue siendo la base operativa (Fase 1), el correo transaccional (Fase 2) y Stripe/DTE (Fase 4) para pasar de planes manuales a cobro recurrente.
+
 ### Hitos comerciales
 
 - **Fin de la fase 2:** producto online con correo confiable; primeras demos.
@@ -644,6 +650,8 @@ Objetivo: que un workspace deje de ser personal y pueda compartirse con un equip
 
 ## 10. Definition of Done por fase
 
+> **Nota de estado (28-dic-2026):** las Fases 3, 6 y 7 completaron su alcance funcional y de pruebas, pero los requisitos transversales de staging con copia de producción, observabilidad, `BILLING_ENFORCEMENT`/`NEW_EMAIL_PROVIDER` y runbook de deploy/rollback dependen de la Fase 1 y siguen pendientes. El único feature flag implementado es `WORKSPACES`.
+
 Una fase no se cierra hasta que cumple:
 
 - [ ] `pnpm exec tsc --noEmit` sin errores.
@@ -699,4 +707,4 @@ Una fase no se cierra hasta que cumple:
 
 ---
 
-> Este documento es una propuesta. El orden puede ajustarse según aprendizaje comercial, pero las dependencias técnicas (correo antes de cuotas, cuotas antes de cobro, cobro antes de equipos) no deberían invertirse.
+> Este documento es una propuesta. El orden puede ajustarse según aprendizaje comercial. Para monetizar, el orden recomendado sigue siendo Fase 1 → Fase 2 → Fase 4; las Fases 6 y 7 pueden adelantarse como ocurrió porque operan con asignación manual de planes, pero la integración de Stripe (Fase 4) sigue pendiente para cerrar el cobro recurrente.
