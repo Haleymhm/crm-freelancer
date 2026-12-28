@@ -229,6 +229,7 @@ RESEND_WEBHOOK_SECRET="whsec_..."
 - El compositor, el envío de documentos y el botón de prueba están en `/correos`.
 - Si el transporte no está configurado, la app funciona igual y `/correos` muestra un aviso; el registro, el reset y el reenvío no envían correo.
 - En producción ya no se depende de `GMAIL_APP_PASSWORD`: solo se usa si se elige explícitamente `EMAIL_TRANSPORT="smtp"` sin `EMAIL_FROM` como compatibilidad legada.
+- **Propuesta pendiente:** configuración de correo por workspace (Resend, Gmail o SMTP propio con fallback a la plataforma) definida en [`WORKSPACE_EMAIL.md`](WORKSPACE_EMAIL.md).
 
 ## 📜 Scripts Disponibles
 
